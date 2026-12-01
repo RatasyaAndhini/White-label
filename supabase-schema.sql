@@ -19,11 +19,13 @@ CREATE TABLE IF NOT EXISTS public.school_projects (
   logo_url TEXT,
   theme_color TEXT NOT NULL DEFAULT '#4f46e5',
   enabled_features JSONB NOT NULL DEFAULT '{
-    "kanal_rapat": true,
-    "observasi_rapor": true,
-    "parent_portal": true,
-    "manajemen_kelas": true,
-    "jadwal_materi": true
+    "dashboard": true,
+    "curriculum": true,
+    "lesson_planner": true,
+    "observation_checklist": true,
+    "learning_journal": true,
+    "manage_accounts": true,
+    "parent_portal": true
   }'::jsonb,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );

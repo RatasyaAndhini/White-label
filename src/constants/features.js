@@ -1,52 +1,70 @@
 export const FEATURE_MODULES = [
   {
-    key: 'kanal_rapat',
-    label: 'Kanal Rapat & Pengumuman',
-    shortLabel: 'Kanal Rapat',
+    key: 'dashboard',
+    label: 'Dashboard Sekolah',
+    shortLabel: 'Dashboard',
     description:
-      'Ruang koordinasi guru/staf, agenda rapat, dan papan pengumuman internal sekolah.',
-    iconName: 'Megaphone',
+      'Ringkasan harian, jadwal eksplorasi, statistik kelas & siswa yang perlu diobservasi.',
+    iconName: 'LayoutDashboard',
   },
   {
-    key: 'observasi_rapor',
-    label: 'Observasi & Rapor Siswa (LMS)',
-    shortLabel: 'Observasi & Rapor',
+    key: 'curriculum',
+    label: 'Curriculum & Learning Pathway',
+    shortLabel: 'Curriculum',
     description:
-      'Input perkembangan misi/modul siswa, absensi, catatan observasi, dan integrasi foto kegiatan.',
+      'Kurikulum bertingkat Level 0–3, filter semester, dan unit pembelajaran.',
+    iconName: 'BookOpen',
+  },
+  {
+    key: 'lesson_planner',
+    label: 'Lesson Planner',
+    shortLabel: 'Lesson Planner',
+    description:
+      'Kalender jadwal misi/aktivitas bulanan, mingguan, dan cetak PDF.',
+    iconName: 'Calendar',
+  },
+  {
+    key: 'observation_checklist',
+    label: 'Observation & Checklist',
+    shortLabel: 'Observation & Checklist',
+    description:
+      'Evaluasi siswa, absensi, dan input tautan dokumentasi Google Drive langsung per item observasi.',
     iconName: 'ClipboardCheck',
   },
   {
-    key: 'parent_portal',
-    label: 'Parent Portal (Portal Orang Tua)',
-    shortLabel: 'Parent Portal',
+    key: 'learning_journal',
+    label: 'Learning Journal (Rapor)',
+    shortLabel: 'Learning Journal',
     description:
-      'Halaman akses khusus orang tua untuk melihat hasil akhir/rapor anak di pusat aktivitas tanpa akses admin.',
+      'Dokumen rapor ekstrakurikuler resmi lengkap dengan Learning Objectives dan Skills & Abilities.',
+    iconName: 'FileSpreadsheet',
+  },
+  {
+    key: 'manage_accounts',
+    label: 'Manage Accounts',
+    shortLabel: 'Manage Accounts',
+    description:
+      'Kelola data akun Admin, Tutor/Guru, dan Orang Tua.',
     iconName: 'Users',
   },
   {
-    key: 'manajemen_kelas',
-    label: 'Manajemen Kelas & Siswa',
-    shortLabel: 'Manajemen Kelas',
+    key: 'parent_portal',
+    label: 'Parent Portal (/p/:slug)',
+    shortLabel: 'Parent Portal',
     description:
-      'Data kelas, daftar siswa aktif, dan penugasan guru/tutor per kelompok belajar.',
-    iconName: 'GraduationCap',
-  },
-  {
-    key: 'jadwal_materi',
-    label: 'Bank Materi & Jadwal',
-    shortLabel: 'Materi & Jadwal',
-    description:
-      'Distribusi materi pembelajaran, modul PDF/video, dan jadwal kegiatan harian.',
-    iconName: 'BookOpen',
+      'Link terpisah khusus Orang Tua berisi Child Portfolio, Learning Garden, Attendance, Skill Ladder, dan Learning Journal.',
+    iconName: 'Globe',
   },
 ];
 
 export const DEFAULT_ENABLED_FEATURES = {
-  kanal_rapat: true,
-  observasi_rapor: true,
+  dashboard: true,
+  curriculum: true,
+  lesson_planner: true,
+  observation_checklist: true,
+  learning_journal: true,
+  manage_accounts: true,
   parent_portal: true,
-  manajemen_kelas: true,
-  jadwal_materi: true,
 };
 
 export const THEME_PRESETS = [
@@ -66,7 +84,7 @@ export const MISSION_OPTIONS = Array.from(
 export const ATTENDANCE_OPTIONS = ['Hadir', 'Izin', 'Sakit'];
 
 export function isValidGoogleDriveUrl(url) {
-  if (!url || !url.trim()) return true; // opsional jika kosong
+  if (!url || !url.trim()) return true;
   try {
     const parsed = new URL(url.trim());
     const validHosts = [

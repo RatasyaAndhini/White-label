@@ -1,17 +1,25 @@
 import {
   BookOpen,
+  Calendar,
   ClipboardCheck,
+  FileSpreadsheet,
+  Globe,
   GraduationCap,
+  LayoutDashboard,
   Megaphone,
   Users,
 } from 'lucide-react';
 
 const ICON_MAP = {
-  Megaphone,
-  ClipboardCheck,
-  Users,
-  GraduationCap,
+  LayoutDashboard,
   BookOpen,
+  Calendar,
+  ClipboardCheck,
+  FileSpreadsheet,
+  Users,
+  Globe,
+  Megaphone,
+  GraduationCap,
 };
 
 export default function FeatureIcon({ name, className = 'w-4 h-4', style }) {

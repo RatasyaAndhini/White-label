@@ -83,29 +83,44 @@ export default function SchoolPortalPage() {
   const subNavTabs = useMemo(() => {
     if (!project) return [];
     const features = project.enabled_features || {};
-    const tabs = [
-      { key: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
-    ];
+    const tabs = [];
 
-    if (features.jadwal_materi !== false) {
-      tabs.push({ key: 'curriculum', label: 'Curriculum', icon: BookOpen });
+    if (features.dashboard !== false) {
+      tabs.push({
+        key: 'dashboard',
+        label: 'Dashboard',
+        icon: LayoutDashboard,
+      });
     }
-    if (features.jadwal_materi !== false || features.kanal_rapat !== false) {
-      tabs.push({ key: 'planner', label: 'Lesson Planner', icon: Calendar });
+    if (features.curriculum !== false) {
+      tabs.push({
+        key: 'curriculum',
+        label: 'Curriculum',
+        icon: BookOpen,
+      });
     }
-    if (features.observasi_rapor !== false) {
+    if (features.lesson_planner !== false) {
+      tabs.push({
+        key: 'planner',
+        label: 'Lesson Planner',
+        icon: Calendar,
+      });
+    }
+    if (features.observation_checklist !== false) {
       tabs.push({
         key: 'observation',
         label: 'Observation & Checklist',
         icon: ClipboardCheck,
       });
+    }
+    if (features.learning_journal !== false) {
       tabs.push({
         key: 'journal',
         label: 'Learning Journal',
         icon: FileSpreadsheet,
       });
     }
-    if (role === 'ADMIN') {
+    if (role === 'ADMIN' && features.manage_accounts !== false) {
       tabs.push({
         key: 'accounts',
         label: 'Manage Accounts',
@@ -117,7 +132,7 @@ export default function SchoolPortalPage() {
 
   useEffect(() => {
     if (subNavTabs.length > 0 && !subNavTabs.some((t) => t.key === activeTab)) {
-      setActiveTab('dashboard');
+      setActiveTab(subNavTabs[0].key);
     }
   }, [subNavTabs, activeTab]);
 
@@ -276,7 +291,22 @@ export default function SchoolPortalPage() {
 
       {/* Main Content */}
       <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-7">
-        {activeTab === 'dashboard' && (
+        {subNavTabs.length === 0 && (
+          <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-12 text-center">
+            <p className="text-sm text-slate-600">
+              Belum ada modul Portal Sekolah yang diaktifkan pada project ini.
+            </p>
+            <Link
+              to={`/builder/edit/${project.id}`}
+              className="mt-4 inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold text-white"
+              style={{ backgroundColor: themeColor }}
+            >
+              Aktifkan Modul di Builder
+            </Link>
+          </div>
+        )}
+
+        {activeTab === 'dashboard' && subNavTabs.some((t) => t.key === 'dashboard') && (
           <PortalDashboardTab
             lang={lang}
             role={role}
