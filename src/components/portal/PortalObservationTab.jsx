@@ -1,0 +1,734 @@
+import { useEffect, useMemo, useState } from 'react';
+import {
+  AlertCircle,
+  CheckCircle2,
+  ClipboardCheck,
+  Clock,
+  ExternalLink,
+  Eye,
+  FolderOpen,
+  Link2,
+  Loader2,
+  Plus,
+  Search,
+  Trash2,
+  UserPlus,
+  X,
+} from 'lucide-react';
+import { supabase } from '../../lib/supabase';
+import {
+  ATTENDANCE_OPTIONS,
+  isValidGoogleDriveUrl,
+  MISSION_OPTIONS,
+} from '../../constants/features';
+import AttendanceDonutChart from '../AttendanceDonutChart';
+
+export default function PortalObservationTab({
+  lang,
+  projectId,
+  themeColor,
+  students,
+  observations,
+  selectedClass,
+  initialObserveStudentId,
+  onClearInitialObserve,
+  onStudentAdded,
+  onStudentDeleted,
+  onObservationSaved,
+}) {
+  const isEn = lang === 'EN';
+
+  const [filterMode, setFilterMode] = useState('ALL'); // ALL | NEED | TRACK
+  const [searchQuery, setSearchQuery] = useState('');
+
+  // Observe modal state
+  const [observeStudent, setObserveStudent] = useState(null);
+  const [previewStudent, setPreviewStudent] = useState(null);
+  const [showAddChild, setShowAddChild] = useState(false);
+
+  // Add child form
+  const [childName, setChildName] = useState('');
+  const [childClass, setChildClass] = useState('Explorer A');
+  const [addingChild, setAddingChild] = useState(false);
+
+  // Observe form
+  const [attendanceStatus, setAttendanceStatus] = useState('Hadir');
+  const [missionName, setMissionName] = useState('Misi 1');
+  const [observationNotes, setObservationNotes] = useState('');
+  const [gdriveUrl, setGdriveUrl] = useState('');
+  const [isPublished, setIsPublished] = useState(false);
+  const [savingObs, setSavingObs] = useState(false);
+  const [obsError, setObsError] = useState('');
+
+  const observationByStudent = useMemo(() => {
+    const map = {};
+    for (const obs of observations) {
+      const existing = map[obs.student_id];
+      if (
+        !existing ||
+        new Date(obs.updated_at).getTime() >
+          new Date(existing.updated_at).getTime()
+      ) {
+        map[obs.student_id] = obs;
+      }
+    }
+    return map;
+  }, [observations]);
+
+  const classStudents = useMemo(() => {
+    return selectedClass === 'ALL'
+      ? students
+      : students.filter((s) => s.class_name === selectedClass);
+  }, [students, selectedClass]);
+
+  const openObserveModal = (student) => {
+    const obs = observationByStudent[student.id];
+    setObsError('');
+    setObserveStudent(student);
+    setAttendanceStatus(obs?.attendance_status || 'Hadir');
+    setMissionName(obs?.mission_name || 'Misi 1');
+    setObservationNotes(obs?.observation_notes || '');
+    setGdriveUrl(obs?.gdrive_photo_url || '');
+    setIsPublished(Boolean(obs?.is_published_to_parent));
+  };
+
+  useEffect(() => {
+    if (initialObserveStudentId && students.length > 0) {
+      const target = students.find((s) => s.id === initialObserveStudentId);
+      if (target) {
+        openObserveModal(target);
+      }
+      onClearInitialObserve?.();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialObserveStudentId, students]);
+
+  const filteredStudents = useMemo(() => {
+    return classStudents.filter((student) => {
+      const obs = observationByStudent[student.id];
+      const hasNotes = Boolean(obs?.observation_notes?.trim());
+      const matchSearch = student.student_name
+        .toLowerCase()
+        .includes(searchQuery.trim().toLowerCase());
+      const matchMode =
+        filterMode === 'ALL' ||
+        (filterMode === 'NEED' && !hasNotes) ||
+        (filterMode === 'TRACK' && hasNotes);
+      return matchSearch && matchMode;
+    });
+  }, [classStudents, observationByStudent, searchQuery, filterMode]);
+
+  // Stats & Attendance Donut
+  const notesLoggedCount = classStudents.filter((s) =>
+    Boolean(observationByStudent[s.id]?.observation_notes?.trim())
+  ).length;
+  const needObsCount = classStudents.length - notesLoggedCount;
+
+  const attendanceCounts = useMemo(() => {
+    let present = 0;
+    let excused = 0;
+    let sick = 0;
+    for (const s of classStudents) {
+      const status = observationByStudent[s.id]?.attendance_status;
+      if (status === 'Hadir') present += 1;
+      else if (status === 'Izin') excused += 1;
+      else if (status === 'Sakit') sick += 1;
+    }
+    return { present, excused, sick };
+  }, [classStudents, observationByStudent]);
+
+  const handleSaveObservation = async (e) => {
+    e.preventDefault();
+    if (!observeStudent) return;
+    setObsError('');
+
+    if (!isValidGoogleDriveUrl(gdriveUrl)) {
+      setObsError(
+        'Format tautan Google Drive tidak valid. Gunakan URL dari drive.google.com atau docs.google.com.'
+      );
+      return;
+    }
+
+    setSavingObs(true);
+    const existing = observationByStudent[observeStudent.id];
+    const payload = {
+      project_id: projectId,
+      student_id: observeStudent.id,
+      mission_name: missionName,
+      attendance_status: attendanceStatus,
+      observation_notes: observationNotes.trim(),
+      gdrive_photo_url: gdriveUrl.trim(),
+      is_published_to_parent: isPublished,
+    };
+
+    let savedRecord = null;
+    if (existing && !String(existing.id).startsWith('local-')) {
+      const { data, error } = await supabase
+        .from('student_observations')
+        .update(payload)
+        .eq('id', existing.id)
+        .select()
+        .single();
+      if (!error && data) savedRecord = data;
+    } else if (!String(observeStudent.id).startsWith('local-')) {
+      const { data, error } = await supabase
+        .from('student_observations')
+        .insert(payload)
+        .select()
+        .single();
+      if (!error && data) savedRecord = data;
+    }
+
+    // Fallback ke state lokal jika dibuka dari shared link tanpa login pemilik Builder
+    if (!savedRecord) {
+      savedRecord = {
+        ...payload,
+        id: existing?.id || `local-obs-${Date.now()}`,
+        updated_at: new Date().toISOString(),
+      };
+    }
+
+    setSavingObs(false);
+    onObservationSaved(savedRecord);
+    setObserveStudent(null);
+  };
+
+  const handleAddChild = async (e) => {
+    e.preventDefault();
+    if (!childName.trim()) return;
+    setAddingChild(true);
+
+    const payload = {
+      project_id: projectId,
+      student_name: childName.trim(),
+      class_name: childClass.trim() || 'Explorer A',
+    };
+
+    const { data, error } = await supabase
+      .from('students')
+      .insert(payload)
+      .select()
+      .single();
+
+    setAddingChild(false);
+    onStudentAdded(
+      !error && data
+        ? data
+        : {
+            ...payload,
+            id: `local-stu-${Date.now()}`,
+            created_at: new Date().toISOString(),
+          }
+    );
+    setChildName('');
+    setShowAddChild(false);
+  };
+
+  const handleDeleteChild = async (studentId) => {
+    if (!String(studentId).startsWith('local-')) {
+      await supabase.from('students').delete().eq('id', studentId);
+    }
+    onStudentDeleted(studentId);
+  };
+
+  return (
+    <div className="space-y-6">
+      {/* Top Summary Row + Attendance Donut */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+        <div className="lg:col-span-7 grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <div className="rounded-2xl border border-slate-200 bg-white p-4">
+            <p className="text-xs font-medium text-slate-500">
+              {isEn ? 'Children listed' : 'Siswa terdaftar'}
+            </p>
+            <p className="mt-1.5 text-2xl font-bold text-slate-900">
+              {classStudents.length}
+            </p>
+          </div>
+          <div className="rounded-2xl border border-slate-200 bg-white p-4">
+            <p className="text-xs font-medium text-slate-500">
+              {isEn ? 'Need observation' : 'Perlu observasi'}
+            </p>
+            <p className="mt-1.5 text-2xl font-bold text-amber-600">
+              {needObsCount}
+            </p>
+          </div>
+          <div className="rounded-2xl border border-slate-200 bg-white p-4">
+            <p className="text-xs font-medium text-slate-500">
+              {isEn ? 'Notes logged' : 'Catatan tersimpan'}
+            </p>
+            <p className="mt-1.5 text-2xl font-bold text-emerald-600">
+              {notesLoggedCount}
+            </p>
+          </div>
+        </div>
+
+        <div className="lg:col-span-5 rounded-2xl border border-slate-200 bg-white p-4 flex items-center justify-between">
+          <AttendanceDonutChart
+            present={attendanceCounts.present}
+            excused={attendanceCounts.excused}
+            sick={attendanceCounts.sick}
+            size={96}
+            label="Hadir"
+          />
+        </div>
+      </div>
+
+      {/* Filter & Search Bar */}
+      <div className="rounded-2xl border border-slate-200 bg-white p-4 flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2">
+          {[
+            { key: 'ALL', label: 'All children' },
+            { key: 'NEED', label: 'Need a check-in' },
+            { key: 'TRACK', label: 'On track' },
+          ].map((f) => (
+            <button
+              key={f.key}
+              type="button"
+              onClick={() => setFilterMode(f.key)}
+              className={`rounded-full px-3.5 py-1.5 text-xs font-semibold border transition ${
+                filterMode === f.key
+                  ? 'text-white border-transparent'
+                  : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+              }`}
+              style={
+                filterMode === f.key
+                  ? { backgroundColor: themeColor }
+                  : undefined
+              }
+            >
+              {f.label}
+            </button>
+          ))}
+        </div>
+
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
+          <div className="relative">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder={isEn ? 'Search child...' : 'Cari nama siswa...'}
+              className="w-full sm:w-56 rounded-xl border border-slate-200 bg-slate-50 pl-9 pr-3 py-2 text-xs focus:bg-white focus:border-indigo-500 focus:outline-none"
+            />
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setShowAddChild(true)}
+            className="inline-flex items-center justify-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold text-white shadow-xs hover:opacity-95 transition shrink-0"
+            style={{ backgroundColor: themeColor }}
+          >
+            <UserPlus className="w-3.5 h-3.5" />
+            + Add Child
+          </button>
+        </div>
+      </div>
+
+      {/* Student Cards Grid */}
+      {filteredStudents.length === 0 ? (
+        <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-10 text-center text-sm text-slate-500">
+          Tidak ada siswa yang sesuai dengan filter.
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+          {filteredStudents.map((student) => {
+            const obs = observationByStudent[student.id];
+            const hasNotes = Boolean(obs?.observation_notes?.trim());
+            const hasGdrive = Boolean(obs?.gdrive_photo_url?.trim());
+
+            return (
+              <div
+                key={student.id}
+                className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs flex flex-col justify-between space-y-4"
+              >
+                <div>
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <h3 className="text-base font-bold text-slate-900 truncate">
+                        {student.student_name}
+                      </h3>
+                      <p className="text-xs text-slate-500 mt-0.5">
+                        {student.class_name}
+                      </p>
+                    </div>
+                    {hasNotes ? (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 text-[10px] font-semibold text-emerald-700 shrink-0">
+                        <CheckCircle2 className="w-3 h-3" />
+                        On track
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 border border-amber-200 px-2.5 py-0.5 text-[10px] font-semibold text-amber-700 shrink-0">
+                        <Clock className="w-3 h-3" />
+                        Need check-in
+                      </span>
+                    )}
+                  </div>
+
+                  {/* Badges misi & indikator link Google Drive */}
+                  <div className="mt-3 flex flex-wrap items-center gap-1.5">
+                    <span className="rounded-md bg-indigo-50 px-2 py-0.5 text-[11px] font-semibold text-indigo-700">
+                      {obs?.mission_name || 'Belum ada misi'}
+                    </span>
+                    <span
+                      className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-medium ${
+                        hasGdrive
+                          ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                          : 'bg-slate-100 text-slate-500'
+                      }`}
+                    >
+                      <Link2 className="w-3 h-3" />
+                      {hasGdrive ? 'Link GDrive Lengkap' : 'Belum Ada Link GDrive'}
+                    </span>
+                  </div>
+
+                  <p className="mt-3 text-xs text-slate-600 line-clamp-2 min-h-[32px]">
+                    {obs?.observation_notes ||
+                      'Belum ada catatan observasi yang ditambahkan.'}
+                  </p>
+                </div>
+
+                {/* Card Actions */}
+                <div className="pt-3 border-t border-slate-100 flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => openObserveModal(student)}
+                    className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold text-white hover:opacity-95 transition"
+                    style={{ backgroundColor: themeColor }}
+                  >
+                    <ClipboardCheck className="w-3.5 h-3.5" />
+                    Let&apos;s observe
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPreviewStudent(student)}
+                    title="Preview"
+                    className="inline-flex items-center justify-center gap-1 rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                  >
+                    <Eye className="w-3.5 h-3.5" />
+                    Preview
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleDeleteChild(student.id)}
+                    title="Delete child"
+                    className="inline-flex items-center justify-center rounded-xl border border-slate-200 bg-white p-2 text-rose-600 hover:bg-rose-50"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Modal Let's Observe */}
+      {observeStudent && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 overflow-y-auto">
+          <form
+            onSubmit={handleSaveObservation}
+            className="w-full max-w-lg rounded-2xl bg-white p-6 shadow-xl space-y-4 my-8"
+          >
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <div>
+                <h3 className="text-base font-bold text-slate-900">
+                  Observasi: {observeStudent.student_name}
+                </h3>
+                <p className="text-xs text-slate-500">
+                  {observeStudent.class_name}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setObserveStudent(null)}
+                className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {obsError && (
+              <div className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-700 flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 shrink-0" />
+                <span>{obsError}</span>
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                  Kehadiran
+                </label>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {ATTENDANCE_OPTIONS.map((st) => (
+                    <button
+                      key={st}
+                      type="button"
+                      onClick={() => setAttendanceStatus(st)}
+                      className={`rounded-lg border py-1.5 text-xs font-semibold transition ${
+                        attendanceStatus === st
+                          ? 'text-white border-transparent'
+                          : 'border-slate-200 bg-white text-slate-600'
+                      }`}
+                      style={
+                        attendanceStatus === st
+                          ? { backgroundColor: themeColor }
+                          : undefined
+                      }
+                    >
+                      {st}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                  Progres Misi
+                </label>
+                <select
+                  value={missionName}
+                  onChange={(e) => setMissionName(e.target.value)}
+                  className="w-full rounded-xl border border-slate-200 px-3 py-1.5 text-sm"
+                >
+                  {MISSION_OPTIONS.map((m) => (
+                    <option key={m} value={m}>
+                      {m}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                Catatan Jurnal Observasi
+              </label>
+              <textarea
+                rows={3}
+                value={observationNotes}
+                onChange={(e) => setObservationNotes(e.target.value)}
+                placeholder="Catat keterlibatan, kreativitas, dan pencapaian siswa..."
+                className="w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm"
+              />
+            </div>
+
+            {/* Input Link Google Drive (tanpa preview foto di web) */}
+            <div>
+              <div className="flex items-center justify-between mb-1.5">
+                <label className="text-xs font-semibold text-slate-700">
+                  Tautan Dokumentasi Google Drive
+                </label>
+                <span
+                  className={`text-[10px] font-semibold px-2 py-0.5 rounded-full ${
+                    gdriveUrl.trim() && isValidGoogleDriveUrl(gdriveUrl)
+                      ? 'bg-emerald-50 text-emerald-700'
+                      : 'bg-amber-50 text-amber-700'
+                  }`}
+                >
+                  {gdriveUrl.trim() && isValidGoogleDriveUrl(gdriveUrl)
+                    ? 'Link Lengkap'
+                    : 'Belum Ada Link'}
+                </span>
+              </div>
+              <div className="relative">
+                <FolderOpen className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="url"
+                  value={gdriveUrl}
+                  onChange={(e) => setGdriveUrl(e.target.value)}
+                  placeholder="https://drive.google.com/drive/folders/..."
+                  className="w-full rounded-xl border border-slate-200 pl-9 pr-3 py-2 text-sm"
+                />
+              </div>
+            </div>
+
+            {/* Toggle Publish ke Parent Portal */}
+            <div className="rounded-xl bg-slate-50 border border-slate-200 p-3.5 flex items-center justify-between gap-3">
+              <div>
+                <p className="text-xs font-semibold text-slate-900">
+                  Publish ke Parent Portal
+                </p>
+                <p className="text-[11px] text-slate-500">
+                  Tampilkan hasil observasi ini di halaman Parent Portal (/p/...).
+                </p>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={isPublished}
+                onClick={() => setIsPublished((p) => !p)}
+                className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors ${
+                  isPublished ? 'bg-emerald-600' : 'bg-slate-300'
+                }`}
+              >
+                <span
+                  className={`inline-block h-5 w-5 transform rounded-full bg-white shadow-sm transition ${
+                    isPublished ? 'translate-x-5' : 'translate-x-0'
+                  }`}
+                />
+              </button>
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setObserveStudent(null)}
+                className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-700"
+              >
+                Batal
+              </button>
+              <button
+                type="submit"
+                disabled={savingObs}
+                className="inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold text-white"
+                style={{ backgroundColor: themeColor }}
+              >
+                {savingObs && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                Simpan Observasi
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Modal Preview Ringkas */}
+      {previewStudent && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
+          <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl space-y-4">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <div>
+                <h3 className="text-base font-bold text-slate-900">
+                  {previewStudent.student_name}
+                </h3>
+                <p className="text-xs text-slate-500">
+                  {previewStudent.class_name}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPreviewStudent(null)}
+                className="p-1 rounded-lg text-slate-400 hover:bg-slate-100"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {(() => {
+              const obs = observationByStudent[previewStudent.id];
+              if (!obs) {
+                return (
+                  <p className="text-sm text-slate-500">
+                    Belum ada data observasi untuk siswa ini.
+                  </p>
+                );
+              }
+              return (
+                <div className="space-y-3 text-sm">
+                  <div className="flex items-center gap-2">
+                    <span
+                      className="rounded-md px-2.5 py-1 text-xs font-semibold text-white"
+                      style={{ backgroundColor: themeColor }}
+                    >
+                      {obs.mission_name}
+                    </span>
+                    <span className="rounded-md bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-700">
+                      {obs.attendance_status}
+                    </span>
+                  </div>
+                  <p className="text-slate-700 leading-relaxed bg-slate-50 p-3 rounded-xl border border-slate-100">
+                    {obs.observation_notes || 'Belum ada catatan.'}
+                  </p>
+                  {obs.gdrive_photo_url && (
+                    <a
+                      href={obs.gdrive_photo_url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 text-xs font-semibold text-indigo-600 hover:underline"
+                    >
+                      <FolderOpen className="w-4 h-4" />
+                      Buka Link Dokumentasi Google Drive
+                      <ExternalLink className="w-3.5 h-3.5" />
+                    </a>
+                  )}
+                </div>
+              );
+            })()}
+          </div>
+        </div>
+      )}
+
+      {/* Modal Add Child */}
+      {showAddChild && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
+          <form
+            onSubmit={handleAddChild}
+            className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl space-y-4"
+          >
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <h3 className="text-base font-bold text-slate-900">
+                Tambah Siswa Baru
+              </h3>
+              <button
+                type="button"
+                onClick={() => setShowAddChild(false)}
+                className="p-1 rounded-lg text-slate-400 hover:bg-slate-100"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                Nama Lengkap Siswa
+              </label>
+              <input
+                type="text"
+                required
+                value={childName}
+                onChange={(e) => setChildName(e.target.value)}
+                placeholder="Contoh: Nadia Azzahra"
+                className="w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                Kelas / Level
+              </label>
+              <input
+                type="text"
+                required
+                value={childClass}
+                onChange={(e) => setChildClass(e.target.value)}
+                placeholder="Contoh: Citra Alam - Yellow"
+                className="w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm"
+              />
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setShowAddChild(false)}
+                className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-700"
+              >
+                Batal
+              </button>
+              <button
+                type="submit"
+                disabled={addingChild}
+                className="inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold text-white"
+                style={{ backgroundColor: themeColor }}
+              >
+                {addingChild && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                <Plus className="w-3.5 h-3.5" />
+                Simpan Siswa
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+    </div>
+  );
+}
