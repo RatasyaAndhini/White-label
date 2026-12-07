@@ -14,3 +14,17 @@ export const supabase = createClient(
   supabaseUrl || 'https://placeholder.supabase.co',
   supabaseAnonKey || 'placeholder-anon-key'
 );
+
+// Client sekunder tanpa persistSession agar Admin dapat mendaftarkan akun baru
+// (Guru/Orang Tua/Admin) ke Supabase Auth tanpa memutus sesi login Admin saat ini.
+export const supabaseAuthCreator = createClient(
+  supabaseUrl || 'https://placeholder.supabase.co',
+  supabaseAnonKey || 'placeholder-anon-key',
+  {
+    auth: {
+      persistSession: false,
+      autoRefreshToken: false,
+      detectSessionInUrl: false,
+    },
+  }
+);

@@ -13,43 +13,50 @@ import {
   Search,
   Trash2,
   UserPlus,
+  Users,
   X,
 } from 'lucide-react';
-import { supabase } from '../../lib/supabase';
+import { supabase, supabaseAuthCreator } from '../../lib/supabase';
 import {
   ATTENDANCE_OPTIONS,
   isValidGoogleDriveUrl,
   MISSION_OPTIONS,
 } from '../../constants/features';
+import { useLanguage } from '../../context/LanguageContext';
 import AttendanceDonutChart from '../AttendanceDonutChart';
 
 export default function PortalObservationTab({
-  lang,
   projectId,
   themeColor,
+  classes,
   students,
   observations,
   selectedClass,
   initialObserveStudentId,
   onClearInitialObserve,
   onStudentAdded,
+  onAccountAdded,
   onStudentDeleted,
   onObservationSaved,
 }) {
-  const isEn = lang === 'EN';
+  const { t } = useLanguage();
 
-  const [filterMode, setFilterMode] = useState('ALL'); // ALL | NEED | TRACK
+  const [filterMode, setFilterMode] = useState('ALL');
   const [searchQuery, setSearchQuery] = useState('');
 
-  // Observe modal state
   const [observeStudent, setObserveStudent] = useState(null);
   const [previewStudent, setPreviewStudent] = useState(null);
   const [showAddChild, setShowAddChild] = useState(false);
 
-  // Add child form
+  // Add child + mandatory Parent account form
   const [childName, setChildName] = useState('');
-  const [childClass, setChildClass] = useState('Explorer A');
+  const [selectedClassId, setSelectedClassId] = useState('');
+  const [fallbackClassName, setFallbackClassName] = useState('Explorer A');
+  const [parentName, setParentName] = useState('');
+  const [parentEmail, setParentEmail] = useState('');
+  const [parentPassword, setParentPassword] = useState('');
   const [addingChild, setAddingChild] = useState(false);
+  const [addChildError, setAddChildError] = useState('');
 
   // Observe form
   const [attendanceStatus, setAttendanceStatus] = useState('Hadir');
@@ -59,6 +66,12 @@ export default function PortalObservationTab({
   const [isPublished, setIsPublished] = useState(false);
   const [savingObs, setSavingObs] = useState(false);
   const [obsError, setObsError] = useState('');
+
+  useEffect(() => {
+    if (classes.length > 0 && !selectedClassId) {
+      setSelectedClassId(classes[0].id);
+    }
+  }, [classes, selectedClassId]);
 
   const observationByStudent = useMemo(() => {
     const map = {};
@@ -118,7 +131,6 @@ export default function PortalObservationTab({
     });
   }, [classStudents, observationByStudent, searchQuery, filterMode]);
 
-  // Stats & Attendance Donut
   const notesLoggedCount = classStudents.filter((s) =>
     Boolean(observationByStudent[s.id]?.observation_notes?.trim())
   ).length;
@@ -179,7 +191,6 @@ export default function PortalObservationTab({
       if (!error && data) savedRecord = data;
     }
 
-    // Fallback ke state lokal jika dibuka dari shared link tanpa login pemilik Builder
     if (!savedRecord) {
       savedRecord = {
         ...payload,
@@ -193,35 +204,114 @@ export default function PortalObservationTab({
     setObserveStudent(null);
   };
 
-  const handleAddChild = async (e) => {
+  // Relasi Wajib: Tambah Anak otomatis Buat Akun Orang Tua + Mapping parent_student
+  const handleAddChildAndParent = async (e) => {
     e.preventDefault();
-    if (!childName.trim()) return;
+    setAddChildError('');
+
+    if (!childName.trim() || !parentName.trim() || !parentEmail.trim()) {
+      setAddChildError('Nama anak, nama orang tua, dan email orang tua wajib diisi.');
+      return;
+    }
+
+    if (parentPassword.length < 6) {
+      setAddChildError('Password awal orang tua minimal 6 karakter.');
+      return;
+    }
+
+    const chosenClass = classes.find((c) => c.id === selectedClassId);
+    const finalClassName = chosenClass?.class_name || fallbackClassName.trim() || 'Explorer A';
+    const finalClassId = chosenClass?.id && !String(chosenClass.id).startsWith('local-')
+      ? chosenClass.id
+      : null;
+
     setAddingChild(true);
 
-    const payload = {
-      project_id: projectId,
-      student_name: childName.trim(),
-      class_name: childClass.trim() || 'Explorer A',
-    };
+    try {
+      // 1. Daftarkan akun Parent ke Supabase Auth via client sekunder (tanpa logout Admin)
+      const { data: authData, error: authError } =
+        await supabaseAuthCreator.auth.signUp({
+          email: parentEmail.trim(),
+          password: parentPassword,
+          options: {
+            data: {
+              full_name: parentName.trim(),
+              school_role: 'PARENT',
+              project_id: projectId,
+            },
+          },
+        });
 
-    const { data, error } = await supabase
-      .from('students')
-      .insert(payload)
-      .select()
-      .single();
+      if (authError && !authError.message.toLowerCase().includes('already')) {
+        throw new Error(`Gagal membuat akun orang tua di Supabase Auth: ${authError.message}`);
+      }
 
-    setAddingChild(false);
-    onStudentAdded(
-      !error && data
-        ? data
-        : {
-            ...payload,
-            id: `local-stu-${Date.now()}`,
-            created_at: new Date().toISOString(),
-          }
-    );
-    setChildName('');
-    setShowAddChild(false);
+      const parentAuthUserId = authData?.user?.id || null;
+
+      // 2. Simpan/ambil record Parent di school_accounts
+      let parentAccount = null;
+      const { data: existingParent } = await supabase
+        .from('school_accounts')
+        .select('*')
+        .eq('project_id', projectId)
+        .eq('email', parentEmail.trim())
+        .maybeSingle();
+
+      if (existingParent) {
+        parentAccount = existingParent;
+      } else {
+        const { data: createdParent, error: parentAccErr } = await supabase
+          .from('school_accounts')
+          .insert({
+            project_id: projectId,
+            auth_user_id: parentAuthUserId,
+            full_name: parentName.trim(),
+            email: parentEmail.trim(),
+            role: 'PARENT',
+            assigned_class_id: finalClassId,
+            assigned_class_name: finalClassName,
+          })
+          .select()
+          .single();
+
+        if (parentAccErr) throw parentAccErr;
+        parentAccount = createdParent;
+        onAccountAdded?.(createdParent);
+      }
+
+      // 3. Simpan data Anak ke tabel students
+      const { data: createdStudent, error: studentErr } = await supabase
+        .from('students')
+        .insert({
+          project_id: projectId,
+          class_id: finalClassId,
+          student_name: childName.trim(),
+          class_name: finalClassName,
+        })
+        .select()
+        .single();
+
+      if (studentErr) throw studentErr;
+
+      // 4. Buat relasi di tabel parent_student
+      await supabase.from('parent_student').insert({
+        project_id: projectId,
+        parent_account_id: parentAccount.id,
+        parent_auth_user_id: parentAccount.auth_user_id || parentAuthUserId,
+        student_id: createdStudent.id,
+      });
+
+      onStudentAdded(createdStudent);
+      setChildName('');
+      setParentName('');
+      setParentEmail('');
+      setParentPassword('');
+      setShowAddChild(false);
+    } catch (err) {
+      setAddChildError(err.message || 'Gagal menyimpan data anak dan akun orang tua.');
+    } finally {
+      setAddingChild(false);
+    }
   };
 
   const handleDeleteChild = async (studentId) => {
@@ -238,7 +328,7 @@ export default function PortalObservationTab({
         <div className="lg:col-span-7 grid grid-cols-1 sm:grid-cols-3 gap-4">
           <div className="rounded-2xl border border-slate-200 bg-white p-4">
             <p className="text-xs font-medium text-slate-500">
-              {isEn ? 'Children listed' : 'Siswa terdaftar'}
+              {t('childrenListed')}
             </p>
             <p className="mt-1.5 text-2xl font-bold text-slate-900">
               {classStudents.length}
@@ -246,7 +336,7 @@ export default function PortalObservationTab({
           </div>
           <div className="rounded-2xl border border-slate-200 bg-white p-4">
             <p className="text-xs font-medium text-slate-500">
-              {isEn ? 'Need observation' : 'Perlu observasi'}
+              {t('needObservationStat')}
             </p>
             <p className="mt-1.5 text-2xl font-bold text-amber-600">
               {needObsCount}
@@ -254,7 +344,7 @@ export default function PortalObservationTab({
           </div>
           <div className="rounded-2xl border border-slate-200 bg-white p-4">
             <p className="text-xs font-medium text-slate-500">
-              {isEn ? 'Notes logged' : 'Catatan tersimpan'}
+              {t('notesLogged')}
             </p>
             <p className="mt-1.5 text-2xl font-bold text-emerald-600">
               {notesLoggedCount}
@@ -268,7 +358,7 @@ export default function PortalObservationTab({
             excused={attendanceCounts.excused}
             sick={attendanceCounts.sick}
             size={96}
-            label="Hadir"
+            label={t('attendanceLabel')}
           />
         </div>
       </div>
@@ -277,9 +367,9 @@ export default function PortalObservationTab({
       <div className="rounded-2xl border border-slate-200 bg-white p-4 flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
           {[
-            { key: 'ALL', label: 'All children' },
-            { key: 'NEED', label: 'Need a check-in' },
-            { key: 'TRACK', label: 'On track' },
+            { key: 'ALL', label: t('filterAll') },
+            { key: 'NEED', label: t('filterNeed') },
+            { key: 'TRACK', label: t('filterTrack') },
           ].map((f) => (
             <button
               key={f.key}
@@ -308,19 +398,22 @@ export default function PortalObservationTab({
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder={isEn ? 'Search child...' : 'Cari nama siswa...'}
+              placeholder={t('searchChildPlaceholder')}
               className="w-full sm:w-56 rounded-xl border border-slate-200 bg-slate-50 pl-9 pr-3 py-2 text-xs focus:bg-white focus:border-indigo-500 focus:outline-none"
             />
           </div>
 
           <button
             type="button"
-            onClick={() => setShowAddChild(true)}
+            onClick={() => {
+              setAddChildError('');
+              setShowAddChild(true);
+            }}
             className="inline-flex items-center justify-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold text-white shadow-xs hover:opacity-95 transition shrink-0"
             style={{ backgroundColor: themeColor }}
           >
             <UserPlus className="w-3.5 h-3.5" />
-            + Add Child
+            {t('addChildBtn')}
           </button>
         </div>
       </div>
@@ -355,20 +448,19 @@ export default function PortalObservationTab({
                     {hasNotes ? (
                       <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 text-[10px] font-semibold text-emerald-700 shrink-0">
                         <CheckCircle2 className="w-3 h-3" />
-                        On track
+                        {t('onTrackBadge')}
                       </span>
                     ) : (
                       <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 border border-amber-200 px-2.5 py-0.5 text-[10px] font-semibold text-amber-700 shrink-0">
                         <Clock className="w-3 h-3" />
-                        Need check-in
+                        {t('needCheckinBadge')}
                       </span>
                     )}
                   </div>
 
-                  {/* Badges misi & indikator link Google Drive */}
                   <div className="mt-3 flex flex-wrap items-center gap-1.5">
                     <span className="rounded-md bg-indigo-50 px-2 py-0.5 text-[11px] font-semibold text-indigo-700">
-                      {obs?.mission_name || 'Belum ada misi'}
+                      {obs?.mission_name || t('noMissionYet')}
                     </span>
                     <span
                       className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-medium ${
@@ -378,17 +470,15 @@ export default function PortalObservationTab({
                       }`}
                     >
                       <Link2 className="w-3 h-3" />
-                      {hasGdrive ? 'Link GDrive Lengkap' : 'Belum Ada Link GDrive'}
+                      {hasGdrive ? t('linkComplete') : t('linkMissing')}
                     </span>
                   </div>
 
                   <p className="mt-3 text-xs text-slate-600 line-clamp-2 min-h-[32px]">
-                    {obs?.observation_notes ||
-                      'Belum ada catatan observasi yang ditambahkan.'}
+                    {obs?.observation_notes || t('noNotesYet')}
                   </p>
                 </div>
 
-                {/* Card Actions */}
                 <div className="pt-3 border-t border-slate-100 flex items-center gap-2">
                   <button
                     type="button"
@@ -397,16 +487,16 @@ export default function PortalObservationTab({
                     style={{ backgroundColor: themeColor }}
                   >
                     <ClipboardCheck className="w-3.5 h-3.5" />
-                    Let&apos;s observe
+                    {t('letsObserve')}
                   </button>
                   <button
                     type="button"
                     onClick={() => setPreviewStudent(student)}
-                    title="Preview"
+                    title={t('preview')}
                     className="inline-flex items-center justify-center gap-1 rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
                   >
                     <Eye className="w-3.5 h-3.5" />
-                    Preview
+                    {t('preview')}
                   </button>
                   <button
                     type="button"
@@ -514,7 +604,6 @@ export default function PortalObservationTab({
               />
             </div>
 
-            {/* Input Link Google Drive (tanpa preview foto di web) */}
             <div>
               <div className="flex items-center justify-between mb-1.5">
                 <label className="text-xs font-semibold text-slate-700">
@@ -528,8 +617,8 @@ export default function PortalObservationTab({
                   }`}
                 >
                   {gdriveUrl.trim() && isValidGoogleDriveUrl(gdriveUrl)
-                    ? 'Link Lengkap'
-                    : 'Belum Ada Link'}
+                    ? t('linkComplete')
+                    : t('linkMissing')}
                 </span>
               </div>
               <div className="relative">
@@ -544,7 +633,6 @@ export default function PortalObservationTab({
               </div>
             </div>
 
-            {/* Toggle Publish ke Parent Portal */}
             <div className="rounded-xl bg-slate-50 border border-slate-200 p-3.5 flex items-center justify-between gap-3">
               <div>
                 <p className="text-xs font-semibold text-slate-900">
@@ -577,7 +665,7 @@ export default function PortalObservationTab({
                 onClick={() => setObserveStudent(null)}
                 className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-700"
               >
-                Batal
+                {t('cancel')}
               </button>
               <button
                 type="submit"
@@ -586,7 +674,7 @@ export default function PortalObservationTab({
                 style={{ backgroundColor: themeColor }}
               >
                 {savingObs && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                Simpan Observasi
+                {t('saveObservation')}
               </button>
             </div>
           </form>
@@ -659,16 +747,16 @@ export default function PortalObservationTab({
         </div>
       )}
 
-      {/* Modal Add Child */}
+      {/* Modal Add Child + Wajib Akun Orang Tua */}
       {showAddChild && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 overflow-y-auto">
           <form
-            onSubmit={handleAddChild}
-            className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl space-y-4"
+            onSubmit={handleAddChildAndParent}
+            className="w-full max-w-lg rounded-2xl bg-white p-6 shadow-xl space-y-4 my-8"
           >
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <h3 className="text-base font-bold text-slate-900">
-                Tambah Siswa Baru
+                {t('addChildModalTitle')}
               </h3>
               <button
                 type="button"
@@ -679,32 +767,117 @@ export default function PortalObservationTab({
               </button>
             </div>
 
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Nama Lengkap Siswa
-              </label>
-              <input
-                type="text"
-                required
-                value={childName}
-                onChange={(e) => setChildName(e.target.value)}
-                placeholder="Contoh: Nadia Azzahra"
-                className="w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm"
-              />
+            {addChildError && (
+              <div className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-700 flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 shrink-0" />
+                <span>{addChildError}</span>
+              </div>
+            )}
+
+            {/* Seksi Data Anak */}
+            <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/70 p-4">
+              <p className="text-xs font-bold uppercase tracking-wider text-slate-600">
+                1. {t('childSectionTitle')}
+              </p>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  {t('childNameLabel')}
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={childName}
+                  onChange={(e) => setChildName(e.target.value)}
+                  placeholder="Contoh: Nadia Azzahra"
+                  className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  {t('selectClassLabel')}
+                </label>
+                {classes.length > 0 ? (
+                  <select
+                    value={selectedClassId}
+                    onChange={(e) => setSelectedClassId(e.target.value)}
+                    className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm"
+                  >
+                    {classes.map((cls) => (
+                      <option key={cls.id} value={cls.id}>
+                        {cls.class_name}
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <input
+                    type="text"
+                    required
+                    value={fallbackClassName}
+                    onChange={(e) => setFallbackClassName(e.target.value)}
+                    placeholder="Contoh: Explorer A"
+                    className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm"
+                  />
+                )}
+              </div>
             </div>
 
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Kelas / Level
-              </label>
-              <input
-                type="text"
-                required
-                value={childClass}
-                onChange={(e) => setChildClass(e.target.value)}
-                placeholder="Contoh: Citra Alam - Yellow"
-                className="w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm"
-              />
+            {/* Seksi Wajib Data Orang Tua */}
+            <div className="space-y-3 rounded-xl border border-emerald-200 bg-emerald-50/40 p-4">
+              <div>
+                <p className="text-xs font-bold uppercase tracking-wider text-emerald-800 flex items-center gap-1.5">
+                  <Users className="w-3.5 h-3.5" />
+                  2. {t('parentSectionTitle')}
+                </p>
+                <p className="text-[11px] text-emerald-700 mt-0.5">
+                  {t('parentSectionNote')}
+                </p>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  {t('parentNameLabel')}
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={parentName}
+                  onChange={(e) => setParentName(e.target.value)}
+                  placeholder="Contoh: Ibu Rina (Wali Nadia)"
+                  className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    {t('parentEmailLabel')}
+                  </label>
+                  <input
+                    type="email"
+                    required
+                    value={parentEmail}
+                    onChange={(e) => setParentEmail(e.target.value)}
+                    placeholder="ortu@gmail.com"
+                    className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    {t('parentPasswordLabel')}
+                  </label>
+                  <input
+                    type="password"
+                    required
+                    minLength={6}
+                    value={parentPassword}
+                    onChange={(e) => setParentPassword(e.target.value)}
+                    placeholder="Min. 6 karakter"
+                    className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm"
+                  />
+                </div>
+              </div>
             </div>
 
             <div className="flex justify-end gap-2 pt-2">
@@ -713,17 +886,20 @@ export default function PortalObservationTab({
                 onClick={() => setShowAddChild(false)}
                 className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-700"
               >
-                Batal
+                {t('cancel')}
               </button>
               <button
                 type="submit"
                 disabled={addingChild}
-                className="inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold text-white"
+                className="inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold text-white disabled:opacity-60"
                 style={{ backgroundColor: themeColor }}
               >
-                {addingChild && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                <Plus className="w-3.5 h-3.5" />
-                Simpan Siswa
+                {addingChild ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Plus className="w-3.5 h-3.5" />
+                )}
+                {t('saveChildAndParent')}
               </button>
             </div>
           </form>

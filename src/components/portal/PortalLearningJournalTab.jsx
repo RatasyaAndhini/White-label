@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Award, Printer } from 'lucide-react';
 import SchoolLogo from '../SchoolLogo';
+import { useLanguage } from '../../context/LanguageContext';
 
 const SKILLS_RUBRIC = [
   {
@@ -44,6 +45,7 @@ export default function PortalLearningJournalTab({
   selectedStudentId: externalStudentId,
   hideStudentSelector = false,
 }) {
+  const { t } = useLanguage();
   const [internalStudentId, setInternalStudentId] = useState(
     students[0]?.id || ''
   );
@@ -62,15 +64,12 @@ export default function PortalLearningJournalTab({
 
   return (
     <div className="space-y-6">
-      {/* Toolbar */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 print:hidden">
         <div>
           <h2 className="text-xl font-bold text-slate-900">
-            Learning Journal (Rapor Ekstrakurikuler)
+            {t('journalTitle')}
           </h2>
-          <p className="text-sm text-slate-500 mt-0.5">
-            Dokumen resmi capaian kompetensi STEM dan catatan fasilitator.
-          </p>
+          <p className="text-sm text-slate-500 mt-0.5">{t('journalSubtitle')}</p>
         </div>
 
         <div className="flex items-center gap-2.5">
@@ -95,19 +94,17 @@ export default function PortalLearningJournalTab({
             style={{ backgroundColor: themeColor }}
           >
             <Printer className="w-3.5 h-3.5" />
-            Print / Download PDF
+            {t('printDownloadPdf')}
           </button>
         </div>
       </div>
 
-      {/* Official Report Card Document */}
       {!student ? (
         <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-10 text-center text-sm text-slate-500">
           Belum ada siswa terdaftar untuk ditampilkan di Learning Journal.
         </div>
       ) : (
         <div className="rounded-2xl border border-slate-200 bg-white p-6 sm:p-8 shadow-xs space-y-6">
-          {/* Document Header */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b-2 border-slate-100 pb-6">
             <div className="flex items-center gap-4">
               <SchoolLogo
@@ -118,7 +115,7 @@ export default function PortalLearningJournalTab({
               />
               <div>
                 <p className="text-xs font-bold uppercase tracking-widest text-slate-400">
-                  Official Learning Journal
+                  {t('officialJournal')}
                 </p>
                 <h3 className="text-xl font-bold text-slate-900">
                   {schoolName}
@@ -131,19 +128,19 @@ export default function PortalLearningJournalTab({
 
             <div className="rounded-xl bg-slate-50 border border-slate-200 px-4 py-3 text-xs space-y-1">
               <p>
-                <span className="text-slate-500">Nama Siswa:</span>{' '}
+                <span className="text-slate-500">{t('studentNameLabel')}:</span>{' '}
                 <span className="font-bold text-slate-900">
                   {student.student_name}
                 </span>
               </p>
               <p>
-                <span className="text-slate-500">Kelas / Level:</span>{' '}
+                <span className="text-slate-500">{t('classLevelLabel')}:</span>{' '}
                 <span className="font-semibold text-slate-800">
                   {student.class_name}
                 </span>
               </p>
               <p>
-                <span className="text-slate-500">Fasilitator:</span>{' '}
+                <span className="text-slate-500">{t('facilitatorLabel')}:</span>{' '}
                 <span className="font-semibold text-slate-800">
                   Tim Tutor {schoolName}
                 </span>
@@ -151,7 +148,6 @@ export default function PortalLearningJournalTab({
             </div>
           </div>
 
-          {/* Learning Objectives Box */}
           <div
             className="rounded-xl p-4 border"
             style={{
@@ -162,7 +158,7 @@ export default function PortalLearningJournalTab({
             <div className="flex items-center gap-2 mb-1.5">
               <Award className="w-4 h-4" style={{ color: themeColor }} />
               <h4 className="text-xs font-bold uppercase tracking-wider text-slate-800">
-                Learning Objectives
+                {t('learningObjectives')}
               </h4>
             </div>
             <p className="text-sm text-slate-700 leading-relaxed">
@@ -174,14 +170,13 @@ export default function PortalLearningJournalTab({
             </p>
           </div>
 
-          {/* Skills, Abilities & Descriptions Table */}
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse border border-slate-200 rounded-xl overflow-hidden">
               <thead>
                 <tr className="bg-slate-50 border-b border-slate-200 text-xs font-bold text-slate-700">
-                  <th className="py-3 px-4 w-1/4">Skills</th>
-                  <th className="py-3 px-4 w-1/3">Abilities</th>
-                  <th className="py-3 px-4">Descriptions</th>
+                  <th className="py-3 px-4 w-1/4">{t('skillsCol')}</th>
+                  <th className="py-3 px-4 w-1/3">{t('abilitiesCol')}</th>
+                  <th className="py-3 px-4">{t('descriptionsCol')}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200 text-xs sm:text-sm">
@@ -202,11 +197,10 @@ export default function PortalLearningJournalTab({
             </table>
           </div>
 
-          {/* Facilitator Note */}
           {latestObservation?.observation_notes && (
             <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
               <p className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-1">
-                Catatan Khusus Fasilitator
+                {t('facilitatorNote')}
               </p>
               <p className="text-sm text-slate-700 leading-relaxed">
                 {latestObservation.observation_notes}

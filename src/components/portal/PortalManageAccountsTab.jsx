@@ -1,84 +1,188 @@
 import { useMemo, useState } from 'react';
-import { Plus, Search, Shield, UserCheck, Users, X } from 'lucide-react';
+import {
+  AlertCircle,
+  Loader2,
+  Pencil,
+  Plus,
+  Search,
+  Shield,
+  Trash2,
+  UserCheck,
+  Users,
+  X,
+} from 'lucide-react';
+import { supabase, supabaseAuthCreator } from '../../lib/supabase';
+import { useLanguage } from '../../context/LanguageContext';
 
-const INITIAL_ACCOUNTS = [
-  {
-    id: 'acc-1',
-    roleType: 'ADMIN',
-    name: 'Ratasya Andhini',
-    email: 'admin@sekolah.sch.id',
-    status: 'Active',
-  },
-  {
-    id: 'acc-2',
-    roleType: 'TUTOR',
-    name: 'Kak Dinda Permata',
-    email: 'dinda.tutor@sekolah.sch.id',
-    status: 'Active',
-  },
-  {
-    id: 'acc-3',
-    roleType: 'TUTOR',
-    name: 'Kak Bagas Saputra',
-    email: 'bagas.tutor@sekolah.sch.id',
-    status: 'Active',
-  },
-  {
-    id: 'acc-4',
-    roleType: 'PARENT',
-    name: 'Bapak Hendra (Wali Alya)',
-    email: 'hendra.parent@gmail.com',
-    status: 'Active',
-  },
-  {
-    id: 'acc-5',
-    roleType: 'PARENT',
-    name: 'Ibu Sari (Wali Bima)',
-    email: 'sari.parent@gmail.com',
-    status: 'Active',
-  },
-];
+export default function PortalManageAccountsTab({
+  projectId,
+  themeColor,
+  accounts,
+  classes,
+  onAccountAdded,
+  onAccountUpdated,
+  onAccountDeleted,
+}) {
+  const { t } = useLanguage();
 
-const ACCOUNT_TABS = [
-  { key: 'ADMIN', label: 'Data Admin', icon: Shield },
-  { key: 'TUTOR', label: 'Data Tutor/Guru', icon: UserCheck },
-  { key: 'PARENT', label: 'Data Orang Tua', icon: Users },
-];
-
-export default function PortalManageAccountsTab({ themeColor }) {
-  const [accounts, setAccounts] = useState(INITIAL_ACCOUNTS);
   const [activeSubTab, setActiveSubTab] = useState('ADMIN');
   const [searchQuery, setSearchQuery] = useState('');
 
-  const [showAddModal, setShowAddModal] = useState(false);
-  const [newName, setNewName] = useState('');
-  const [newEmail, setNewEmail] = useState('');
+  // Modal Create / Edit
+  const [showModal, setShowModal] = useState(false);
+  const [editingAccount, setEditingAccount] = useState(null);
+  const [fullName, setFullName] = useState('');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [role, setRole] = useState('ADMIN');
+  const [assignedClassId, setAssignedClassId] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [formError, setFormError] = useState('');
+
+  const ACCOUNT_TABS = [
+    { key: 'ADMIN', label: t('tabDataAdmin'), icon: Shield },
+    { key: 'TUTOR', label: t('tabDataTutor'), icon: UserCheck },
+    { key: 'PARENT', label: t('tabDataParent'), icon: Users },
+  ];
 
   const filteredAccounts = useMemo(() => {
     return accounts.filter(
       (acc) =>
-        acc.roleType === activeSubTab &&
-        (acc.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
+        acc.role === activeSubTab &&
+        (acc.full_name.toLowerCase().includes(searchQuery.toLowerCase()) ||
           acc.email.toLowerCase().includes(searchQuery.toLowerCase()))
     );
   }, [accounts, activeSubTab, searchQuery]);
 
-  const handleAddAccount = (e) => {
+  const openCreateModal = () => {
+    setEditingAccount(null);
+    setFullName('');
+    setEmail('');
+    setPassword('');
+    setRole(activeSubTab);
+    setAssignedClassId(classes[0]?.id || '');
+    setFormError('');
+    setShowModal(true);
+  };
+
+  const openEditModal = (acc) => {
+    setEditingAccount(acc);
+    setFullName(acc.full_name);
+    setEmail(acc.email);
+    setPassword('');
+    setRole(acc.role);
+    setAssignedClassId(acc.assigned_class_id || '');
+    setFormError('');
+    setShowModal(true);
+  };
+
+  const handleSubmit = async (e) => {
     e.preventDefault();
-    if (!newName.trim() || !newEmail.trim()) return;
-    setAccounts((prev) => [
-      {
-        id: `acc-${Date.now()}`,
-        roleType: activeSubTab,
-        name: newName.trim(),
-        email: newEmail.trim(),
-        status: 'Active',
-      },
-      ...prev,
-    ]);
-    setNewName('');
-    setNewEmail('');
-    setShowAddModal(false);
+    setFormError('');
+
+    if (!fullName.trim() || !email.trim()) {
+      setFormError('Nama dan email wajib diisi.');
+      return;
+    }
+
+    const selectedCls = classes.find((c) => c.id === assignedClassId);
+    const assignedClassName =
+      role === 'ADMIN' ? '' : selectedCls?.class_name || '';
+
+    setSubmitting(true);
+
+    if (editingAccount) {
+      // UPDATE account in school_accounts
+      const updatePayload = {
+        full_name: fullName.trim(),
+        email: email.trim(),
+        role,
+        assigned_class_id: role === 'ADMIN' ? null : assignedClassId || null,
+        assigned_class_name: assignedClassName,
+      };
+
+      const { data, error } = await supabase
+        .from('school_accounts')
+        .update(updatePayload)
+        .eq('id', editingAccount.id)
+        .select()
+        .single();
+
+      setSubmitting(false);
+
+      if (error) {
+        setFormError(error.message);
+        return;
+      }
+
+      onAccountUpdated(data || { ...editingAccount, ...updatePayload });
+      setShowModal(false);
+      return;
+    }
+
+    // CREATE: Validasi password & daftarkan ke Supabase Auth menggunakan client sekunder
+    if (password.length < 6) {
+      setSubmitting(false);
+      setFormError('Password awal minimal 6 karakter.');
+      return;
+    }
+
+    const { data: authData, error: authError } =
+      await supabaseAuthCreator.auth.signUp({
+        email: email.trim(),
+        password,
+        options: {
+          data: {
+            full_name: fullName.trim(),
+            school_role: role,
+            project_id: projectId,
+          },
+        },
+      });
+
+    if (authError && !authError.message.toLowerCase().includes('already')) {
+      setSubmitting(false);
+      setFormError(`Gagal mendaftarkan ke Supabase Auth: ${authError.message}`);
+      return;
+    }
+
+    const insertPayload = {
+      project_id: projectId,
+      auth_user_id: authData?.user?.id || null,
+      full_name: fullName.trim(),
+      email: email.trim(),
+      role,
+      assigned_class_id: role === 'ADMIN' ? null : assignedClassId || null,
+      assigned_class_name: assignedClassName,
+    };
+
+    const { data: insertedAccount, error: insertError } = await supabase
+      .from('school_accounts')
+      .insert(insertPayload)
+      .select()
+      .single();
+
+    setSubmitting(false);
+
+    if (insertError) {
+      setFormError(insertError.message);
+      return;
+    }
+
+    onAccountAdded(insertedAccount);
+    setActiveSubTab(role);
+    setShowModal(false);
+  };
+
+  const handleDelete = async (accountId) => {
+    const { error } = await supabase
+      .from('school_accounts')
+      .delete()
+      .eq('id', accountId);
+
+    if (!error) {
+      onAccountDeleted(accountId);
+    }
   };
 
   return (
@@ -86,21 +190,21 @@ export default function PortalManageAccountsTab({ themeColor }) {
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
           <h2 className="text-xl font-bold text-slate-900">
-            Manage Accounts
+            {t('accountsTitle')}
           </h2>
           <p className="text-sm text-slate-500 mt-0.5">
-            Kelola akun Administrator, Tutor/Guru, dan Orang Tua sekolah.
+            {t('accountsSubtitle')}
           </p>
         </div>
 
         <button
           type="button"
-          onClick={() => setShowAddModal(true)}
+          onClick={openCreateModal}
           className="inline-flex items-center gap-1.5 rounded-xl px-4 py-2.5 text-xs font-semibold text-white shadow-xs hover:opacity-95 shrink-0"
           style={{ backgroundColor: themeColor }}
         >
           <Plus className="w-4 h-4" />
-          + Tambah Akun
+          {t('addAccountBtn')}
         </button>
       </div>
 
@@ -135,69 +239,112 @@ export default function PortalManageAccountsTab({ themeColor }) {
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Cari nama atau email..."
+            placeholder={t('searchAccountPlaceholder')}
             className="w-full sm:w-60 rounded-xl border border-slate-200 bg-slate-50 pl-9 pr-3 py-2 text-xs focus:bg-white focus:outline-none"
           />
         </div>
       </div>
 
       {/* Accounts Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-        {filteredAccounts.map((acc) => (
-          <div
-            key={acc.id}
-            className="rounded-2xl border border-slate-200 bg-white p-5 flex items-start justify-between gap-3 shadow-xs"
-          >
-            <div className="flex items-center gap-3 min-w-0">
-              <div
-                className="w-10 h-10 rounded-full text-white font-bold text-sm flex items-center justify-center shrink-0"
-                style={{ backgroundColor: themeColor }}
-              >
-                {acc.name[0]?.toUpperCase()}
+      {filteredAccounts.length === 0 ? (
+        <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-10 text-center text-sm text-slate-500">
+          Belum ada akun untuk role ini. Klik &ldquo;{t('addAccountBtn')}&rdquo; untuk mendaftarkan akun baru.
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+          {filteredAccounts.map((acc) => (
+            <div
+              key={acc.id}
+              className="rounded-2xl border border-slate-200 bg-white p-5 flex flex-col justify-between gap-4 shadow-xs"
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div
+                    className="w-10 h-10 rounded-full text-white font-bold text-sm flex items-center justify-center shrink-0"
+                    style={{ backgroundColor: themeColor }}
+                  >
+                    {acc.full_name[0]?.toUpperCase()}
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-sm font-bold text-slate-900 truncate">
+                      {acc.full_name}
+                    </p>
+                    <p className="text-xs text-slate-500 truncate">
+                      {acc.email}
+                    </p>
+                    {acc.assigned_class_name && (
+                      <span className="mt-1.5 inline-block rounded-md bg-indigo-50 px-2 py-0.5 text-[10px] font-semibold text-indigo-700">
+                        Kelas: {acc.assigned_class_name}
+                      </span>
+                    )}
+                  </div>
+                </div>
+                <span className="rounded-full bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 shrink-0">
+                  {acc.role}
+                </span>
               </div>
-              <div className="min-w-0">
-                <p className="text-sm font-bold text-slate-900 truncate">
-                  {acc.name}
-                </p>
-                <p className="text-xs text-slate-500 truncate">{acc.email}</p>
+
+              <div className="pt-3 border-t border-slate-100 flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => openEditModal(acc)}
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                >
+                  <Pencil className="w-3 h-3" />
+                  {t('editAccount')}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleDelete(acc.id)}
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-medium text-rose-600 hover:bg-rose-50"
+                >
+                  <Trash2 className="w-3 h-3" />
+                  {t('deleteAccount')}
+                </button>
               </div>
             </div>
-            <span className="rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 text-[10px] font-semibold text-emerald-700 shrink-0">
-              {acc.status}
-            </span>
-          </div>
-        ))}
-      </div>
+          ))}
+        </div>
+      )}
 
-      {/* Modal Tambah Akun */}
-      {showAddModal && (
+      {/* Modal Create / Edit Akun */}
+      {showModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
           <form
-            onSubmit={handleAddAccount}
+            onSubmit={handleSubmit}
             className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl space-y-4"
           >
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <h3 className="text-base font-bold text-slate-900">
-                Tambah Akun ({activeSubTab})
+                {editingAccount
+                  ? t('editAccountTitle')
+                  : t('createAccountTitle')}
               </h3>
               <button
                 type="button"
-                onClick={() => setShowAddModal(false)}
+                onClick={() => setShowModal(false)}
                 className="p-1 rounded-lg text-slate-400 hover:bg-slate-100"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
+            {formError && (
+              <div className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700 flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 shrink-0" />
+                <span>{formError}</span>
+              </div>
+            )}
+
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Nama Lengkap
+                {t('fullNameLabel')}
               </label>
               <input
                 type="text"
                 required
-                value={newName}
-                onChange={(e) => setNewName(e.target.value)}
+                value={fullName}
+                onChange={(e) => setFullName(e.target.value)}
                 placeholder="Nama lengkap..."
                 className="w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm"
               />
@@ -205,32 +352,87 @@ export default function PortalManageAccountsTab({ themeColor }) {
 
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Email
+                {t('emailLabel')}
               </label>
               <input
                 type="email"
                 required
-                value={newEmail}
-                onChange={(e) => setNewEmail(e.target.value)}
+                disabled={Boolean(editingAccount)}
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
                 placeholder="email@sekolah.sch.id"
-                className="w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm"
+                className="w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm disabled:bg-slate-50"
               />
             </div>
+
+            {!editingAccount && (
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  {t('passwordLabel')}
+                </label>
+                <input
+                  type="password"
+                  required
+                  minLength={6}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="Minimal 6 karakter"
+                  className="w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm"
+                />
+              </div>
+            )}
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                {t('roleLabel')}
+              </label>
+              <select
+                value={role}
+                onChange={(e) => setRole(e.target.value)}
+                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
+              >
+                <option value="ADMIN">Admin</option>
+                <option value="TUTOR">Tutor / Guru</option>
+                <option value="PARENT">Orang Tua (Parent)</option>
+              </select>
+            </div>
+
+            {(role === 'TUTOR' || role === 'PARENT') && (
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  {t('assignedClassLabel')}
+                </label>
+                <select
+                  value={assignedClassId}
+                  onChange={(e) => setAssignedClassId(e.target.value)}
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
+                >
+                  <option value="">{t('noClassAssigned')}</option>
+                  {classes.map((cls) => (
+                    <option key={cls.id} value={cls.id}>
+                      {cls.class_name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
 
             <div className="flex justify-end gap-2 pt-2">
               <button
                 type="button"
-                onClick={() => setShowAddModal(false)}
+                onClick={() => setShowModal(false)}
                 className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-700"
               >
-                Batal
+                {t('cancel')}
               </button>
               <button
                 type="submit"
-                className="rounded-xl px-4 py-2 text-xs font-semibold text-white"
+                disabled={submitting}
+                className="inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold text-white disabled:opacity-60"
                 style={{ backgroundColor: themeColor }}
               >
-                Simpan Akun
+                {submitting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                {t('saveAccount')}
               </button>
             </div>
           </form>

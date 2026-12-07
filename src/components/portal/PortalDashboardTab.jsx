@@ -9,6 +9,7 @@ import {
   Sparkles,
   Users,
 } from 'lucide-react';
+import { useLanguage } from '../../context/LanguageContext';
 
 const TODAY_SCHEDULES = [
   {
@@ -35,7 +36,6 @@ const TODAY_SCHEDULES = [
 ];
 
 export default function PortalDashboardTab({
-  lang,
   role,
   schoolName,
   themeColor,
@@ -45,7 +45,7 @@ export default function PortalDashboardTab({
   onNavigateTab,
   onQuickLogStudent,
 }) {
-  const isEn = lang === 'EN';
+  const { t } = useLanguage();
   const greetingName =
     role === 'ADMIN' ? `${schoolName} Admin` : 'Tutor / Fasilitator';
 
@@ -66,25 +66,25 @@ export default function PortalDashboardTab({
 
   const stats = [
     {
-      label: isEn ? 'Children in Class' : 'Siswa di Kelas',
+      label: t('childrenInClass'),
       value: visibleStudents.length,
       icon: Users,
       accent: 'text-indigo-600 bg-indigo-50',
     },
     {
-      label: isEn ? 'Weekly Lessons' : 'Sesi Mingguan',
+      label: t('weeklyLessons'),
       value: 12,
       icon: BookOpen,
       accent: 'text-emerald-600 bg-emerald-50',
     },
     {
-      label: isEn ? 'Observations Logged' : 'Observasi Tercatat',
+      label: t('observationsLogged'),
       value: observedStudentIds.size,
       icon: FileCheck2,
       accent: 'text-sky-600 bg-sky-50',
     },
     {
-      label: isEn ? 'Needs Observation' : 'Perlu Observasi',
+      label: t('needsObservation'),
       value: needsObservationList.length,
       icon: ClipboardList,
       accent: 'text-amber-600 bg-amber-50',
@@ -104,23 +104,16 @@ export default function PortalDashboardTab({
           <div>
             <div className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-xs font-semibold backdrop-blur-xs mb-3">
               <Sparkles className="w-3.5 h-3.5" />
-              {selectedClass === 'ALL'
-                ? isEn
-                  ? 'All Classes Overview'
-                  : 'Ringkasan Semua Kelas'
-                : selectedClass}
+              {selectedClass === 'ALL' ? t('allClassesOverview') : selectedClass}
             </div>
             <h2 className="text-2xl sm:text-3xl font-bold tracking-tight">
-              {isEn ? `Good morning, ${greetingName}!` : `Selamat pagi, ${greetingName}!`}
+              {t('goodMorning')}, {greetingName}!
             </h2>
             <p className="mt-1.5 text-sm text-white/80 max-w-xl">
-              {isEn
-                ? 'Track STEM exploration schedules, log student mission observations, and publish reports to Parent Portal.'
-                : 'Pantau jadwal eksplorasi STEM hari ini, catat observasi misi siswa, dan publikasikan rapor ke Parent Portal.'}
+              {t('dashSubtitle')}
             </p>
           </div>
 
-          {/* 4 Quick Action Buttons */}
           <div className="flex flex-wrap gap-2.5">
             <button
               type="button"
@@ -128,7 +121,7 @@ export default function PortalDashboardTab({
               className="inline-flex items-center gap-1.5 rounded-xl bg-white text-slate-900 px-3.5 py-2 text-xs font-semibold shadow-xs hover:bg-slate-100 transition"
             >
               <CalendarPlus className="w-3.5 h-3.5" />
-              + Schedule Today
+              {t('scheduleToday')}
             </button>
             <button
               type="button"
@@ -136,7 +129,7 @@ export default function PortalDashboardTab({
               className="inline-flex items-center gap-1.5 rounded-xl bg-white/15 border border-white/25 text-white px-3.5 py-2 text-xs font-semibold hover:bg-white/25 transition"
             >
               <Plus className="w-3.5 h-3.5" />
-              + Log Observation
+              {t('logObservation')}
             </button>
             <button
               type="button"
@@ -144,7 +137,7 @@ export default function PortalDashboardTab({
               className="inline-flex items-center gap-1.5 rounded-xl bg-white/15 border border-white/25 text-white px-3.5 py-2 text-xs font-semibold hover:bg-white/25 transition"
             >
               <Calendar className="w-3.5 h-3.5" />
-              Open Planner
+              {t('openPlanner')}
             </button>
             <button
               type="button"
@@ -152,7 +145,7 @@ export default function PortalDashboardTab({
               className="inline-flex items-center gap-1.5 rounded-xl bg-white/15 border border-white/25 text-white px-3.5 py-2 text-xs font-semibold hover:bg-white/25 transition"
             >
               <BookOpen className="w-3.5 h-3.5" />
-              Learning Journal
+              {t('learningJournal')}
             </button>
           </div>
         </div>
@@ -187,14 +180,11 @@ export default function PortalDashboardTab({
 
       {/* 2 Kolom Bawah */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        {/* Kiri: Today's Exploration Schedule */}
         <div className="lg:col-span-7 rounded-2xl border border-slate-200 bg-white p-5 space-y-4">
           <div className="flex items-center justify-between border-b border-slate-100 pb-3">
             <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
               <Clock className="w-4 h-4 text-indigo-600" />
-              {isEn
-                ? "Today's Exploration Schedule"
-                : 'Jadwal Eksplorasi Hari Ini'}
+              {t('todaySchedule')}
             </h3>
             <button
               type="button"
@@ -202,7 +192,7 @@ export default function PortalDashboardTab({
               className="text-xs font-semibold hover:underline"
               style={{ color: themeColor }}
             >
-              {isEn ? 'View Calendar' : 'Lihat Kalender'}
+              {t('viewCalendar')}
             </button>
           </div>
 
@@ -236,12 +226,11 @@ export default function PortalDashboardTab({
           </div>
         </div>
 
-        {/* Kanan: Needs Observation */}
         <div className="lg:col-span-5 rounded-2xl border border-slate-200 bg-white p-5 space-y-4">
           <div className="flex items-center justify-between border-b border-slate-100 pb-3">
             <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
               <ClipboardList className="w-4 h-4 text-amber-600" />
-              {isEn ? 'Needs Observation' : 'Perlu Observasi'}
+              {t('needsObservation')}
             </h3>
             <span className="rounded-full bg-amber-50 border border-amber-200 px-2.5 py-0.5 text-[11px] font-semibold text-amber-700">
               {needsObservationList.length}
@@ -250,9 +239,7 @@ export default function PortalDashboardTab({
 
           {needsObservationList.length === 0 ? (
             <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-6 text-center text-xs font-medium text-emerald-800">
-              {isEn
-                ? 'All students in this view have logged observations!'
-                : 'Semua siswa pada kelas ini sudah memiliki catatan observasi!'}
+              {t('allObserved')}
             </div>
           ) : (
             <div className="space-y-2.5 max-h-72 overflow-y-auto">
@@ -276,7 +263,7 @@ export default function PortalDashboardTab({
                     style={{ backgroundColor: themeColor }}
                   >
                     <Plus className="w-3.5 h-3.5" />
-                    Log
+                    {t('logBtn')}
                   </button>
                 </div>
               ))}

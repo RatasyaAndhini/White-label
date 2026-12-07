@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, Navigate, useNavigate, useParams } from 'react-router-dom';
 import {
   AlertCircle,
   BookCheck,
@@ -8,14 +8,18 @@ import {
   Download,
   ExternalLink,
   FolderOpen,
+  Globe,
   Home,
   Loader2,
+  LogOut,
   MessageSquare,
   Send,
   Sparkles,
   Trees,
 } from 'lucide-react';
 import { supabase } from '../lib/supabase';
+import { useAuth } from '../context/AuthContext';
+import { useLanguage } from '../context/LanguageContext';
 import SchoolLogo from '../components/SchoolLogo';
 import AttendanceDonutChart from '../components/AttendanceDonutChart';
 import LearningGardenVisual from '../components/portal/LearningGardenVisual';
@@ -28,6 +32,9 @@ function parseMissionNumber(missionName = 'Misi 1') {
 
 export default function ParentPortalPage() {
   const { slug, projectId } = useParams();
+  const navigate = useNavigate();
+  const { user, loading: authLoading, signOut } = useAuth();
+  const { lang, toggleLanguage, t } = useLanguage();
 
   const [project, setProject] = useState(null);
   const [students, setStudents] = useState([]);
@@ -35,32 +42,29 @@ export default function ParentPortalPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
-  const [activeTab, setActiveTab] = useState('portfolio'); // portfolio | journal
+  const [activeTab, setActiveTab] = useState('portfolio');
   const [selectedStudentId, setSelectedStudentId] = useState('');
 
-  // Message admin state
   const [messageText, setMessageText] = useState('');
   const [messageSent, setMessageSent] = useState(false);
 
   useEffect(() => {
-    let mounted = true;
+    if (authLoading || !user) return;
 
+    let mounted = true;
     const loadPortal = async () => {
       setLoading(true);
       setError('');
 
       let query = supabase.from('school_projects').select('*');
-      if (slug) {
-        query = query.eq('slug', slug);
-      } else if (projectId) {
-        query = query.eq('id', projectId);
-      }
+      if (slug) query = query.eq('slug', slug);
+      else if (projectId) query = query.eq('id', projectId);
 
       const { data: projectData, error: projError } = await query.single();
 
       if (!mounted) return;
       if (projError || !projectData) {
-        setError('Portal Orang Tua tidak ditemukan atau belum dipublikasikan.');
+        setError('Portal Orang Tua tidak ditemukan.');
         setLoading(false);
         return;
       }
@@ -71,6 +75,7 @@ export default function ParentPortalPage() {
         return;
       }
 
+      // RLS otomatis memfilter students & observations hanya untuk anak yang terhubung dengan orang tua ini
       const [{ data: studentsData }, { data: obsData }] = await Promise.all([
         supabase
           .from('students')
@@ -100,7 +105,7 @@ export default function ParentPortalPage() {
     return () => {
       mounted = false;
     };
-  }, [slug, projectId]);
+  }, [slug, projectId, user, authLoading]);
 
   const activeStudent = useMemo(
     () => students.find((s) => s.id === selectedStudentId) || students[0] || null,
@@ -132,6 +137,23 @@ export default function ParentPortalPage() {
     return { present, excused, sick };
   }, [childObservations]);
 
+  // Wajib login untuk /p/:slug — jika belum login, paksa redirect ke /p/:slug/login
+  if (!authLoading && !user) {
+    if (slug) {
+      return <Navigate to={`/p/${slug}/login`} replace />;
+    }
+    return <Navigate to="/login" replace />;
+  }
+
+  const handleLogout = async () => {
+    await signOut();
+    if (slug) {
+      navigate(`/p/${slug}/login`, { replace: true });
+    } else {
+      navigate('/login', { replace: true });
+    }
+  };
+
   const handleSendMessage = (e) => {
     e.preventDefault();
     if (!messageText.trim()) return;
@@ -140,7 +162,7 @@ export default function ParentPortalPage() {
     setTimeout(() => setMessageSent(false), 3500);
   };
 
-  if (loading) {
+  if (authLoading || loading) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-slate-50">
         <div className="flex flex-col items-center gap-3">
@@ -164,7 +186,7 @@ export default function ParentPortalPage() {
             to="/login"
             className="inline-block mt-2 text-xs font-semibold text-indigo-600 hover:underline"
           >
-            Masuk sebagai Admin Sekolah
+            Kembali ke Halaman Login
           </Link>
         </div>
       </div>
@@ -199,9 +221,9 @@ export default function ParentPortalPage() {
 
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col">
-      {/* Header Khusus Parent Portal (Hanya 2 Tab Navigasi) */}
+      {/* Header Khusus Parent Portal (Hanya 2 Tab Navigasi + Toggle Bahasa + Tombol Keluar) */}
       <header className="sticky top-0 z-30 bg-white border-b border-slate-200 print:hidden">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             <SchoolLogo
               logoUrl={project.logo_url}
@@ -213,13 +235,13 @@ export default function ParentPortalPage() {
               <h1 className="text-sm sm:text-base font-bold text-slate-900 truncate">
                 {project.school_name}
               </h1>
-              <span className="rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 text-[10px] font-bold tracking-wider text-emerald-700 uppercase shrink-0">
-                PARENT PORTAL
+              <span className="hidden sm:inline-flex rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 text-[10px] font-bold tracking-wider text-emerald-700 uppercase shrink-0">
+                {t('parentPortalBadge')}
               </span>
             </div>
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2 sm:gap-3">
             {students.length > 1 && (
               <select
                 value={activeStudent?.id || ''}
@@ -234,12 +256,11 @@ export default function ParentPortalPage() {
               </select>
             )}
 
-            {/* 2 Tab Navigasi: Child Portfolio & Learning Journal */}
             <nav className="inline-flex rounded-xl bg-slate-100 p-1">
               <button
                 type="button"
                 onClick={() => setActiveTab('portfolio')}
-                className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition ${
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
                   activeTab === 'portfolio'
                     ? 'text-white shadow-xs'
                     : 'text-slate-600 hover:text-slate-900'
@@ -250,12 +271,12 @@ export default function ParentPortalPage() {
                     : undefined
                 }
               >
-                Child Portfolio
+                {t('childPortfolioTab')}
               </button>
               <button
                 type="button"
                 onClick={() => setActiveTab('journal')}
-                className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition ${
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
                   activeTab === 'journal'
                     ? 'text-white shadow-xs'
                     : 'text-slate-600 hover:text-slate-900'
@@ -266,9 +287,27 @@ export default function ParentPortalPage() {
                     : undefined
                 }
               >
-                Learning Journal
+                {t('learningJournalTab')}
               </button>
             </nav>
+
+            <button
+              type="button"
+              onClick={toggleLanguage}
+              className="hidden sm:inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-50"
+            >
+              <Globe className="w-3.5 h-3.5 text-indigo-600" />
+              {lang}
+            </button>
+
+            <button
+              type="button"
+              onClick={handleLogout}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-100 transition shrink-0"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">{t('logout')}</span>
+            </button>
           </div>
         </div>
       </header>
@@ -279,10 +318,10 @@ export default function ParentPortalPage() {
           <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-12 text-center">
             <BookCheck className="w-10 h-10 text-slate-300 mx-auto mb-3" />
             <h2 className="text-base font-semibold text-slate-900">
-              Belum ada data portofolio anak
+              Belum ada data anak yang terhubung dengan akun ini
             </h2>
             <p className="mt-1 text-sm text-slate-500">
-              Data akan tampil setelah sekolah menambahkan siswa dan mempublikasikan observasi.
+              Hubungi Admin {project.school_name} untuk menghubungkan akun Anda dengan data siswa.
             </p>
           </div>
         ) : activeTab === 'journal' ? (
@@ -297,7 +336,6 @@ export default function ParentPortalPage() {
           />
         ) : (
           <div className="space-y-6">
-            {/* 1. Header Profil Anak */}
             <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div className="flex items-center gap-4">
                 <div
@@ -312,7 +350,7 @@ export default function ParentPortalPage() {
                       {activeStudent.student_name}
                     </h2>
                     <span className="rounded-full bg-indigo-50 border border-indigo-200 px-2.5 py-0.5 text-[11px] font-semibold text-indigo-700">
-                      Child Portfolio
+                      {t('childPortfolioTab')}
                     </span>
                   </div>
                   <p className="text-sm text-slate-500 mt-0.5">
@@ -328,7 +366,7 @@ export default function ParentPortalPage() {
                   className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition"
                 >
                   <Download className="w-3.5 h-3.5" />
-                  Download Portfolio (PDF)
+                  {t('downloadPortfolioPdf')}
                 </button>
                 <button
                   type="button"
@@ -337,16 +375,15 @@ export default function ParentPortalPage() {
                   style={{ backgroundColor: themeColor }}
                 >
                   <BookOpen className="w-3.5 h-3.5" />
-                  Learning Journal
+                  {t('learningJournalTab')}
                 </button>
               </div>
             </div>
 
-            {/* 2. 3 Kartu Ringkasan */}
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               <div className="rounded-2xl border border-slate-200 bg-white p-5">
                 <p className="text-xs font-medium text-slate-500">
-                  Observation notes
+                  {t('observationNotesCard')}
                 </p>
                 <p className="mt-1.5 text-2xl font-bold text-slate-900">
                   {childObservations.length}
@@ -358,7 +395,7 @@ export default function ParentPortalPage() {
 
               <div className="rounded-2xl border border-slate-200 bg-white p-5">
                 <p className="text-xs font-medium text-slate-500">
-                  Completed missions
+                  {t('completedMissionsCard')}
                 </p>
                 <p className="mt-1.5 text-2xl font-bold text-indigo-600">
                   {completedMissions} / 12
@@ -370,7 +407,7 @@ export default function ParentPortalPage() {
 
               <div className="rounded-2xl border border-slate-200 bg-white p-5">
                 <p className="text-xs font-medium text-slate-500">
-                  Learning environment
+                  {t('learningEnvCard')}
                 </p>
                 <p className="mt-1.5 text-lg font-bold text-slate-900 flex items-center gap-1.5">
                   <Trees className="w-5 h-5 text-emerald-600" />
@@ -382,13 +419,12 @@ export default function ParentPortalPage() {
               </div>
             </div>
 
-            {/* 3. 2 Kolom Utama: Learning Progress Summary & Learning Garden */}
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
               <div className="lg:col-span-7 rounded-2xl border border-slate-200 bg-white p-6 space-y-4">
                 <div className="flex items-center gap-2 border-b border-slate-100 pb-3">
                   <Sparkles className="w-4 h-4 text-indigo-600" />
                   <h3 className="text-sm font-bold text-slate-900">
-                    Learning Progress Summary
+                    {t('progressSummaryTitle')}
                   </h3>
                 </div>
                 <p className="text-sm text-slate-700 leading-relaxed">
@@ -408,12 +444,10 @@ export default function ParentPortalPage() {
               </div>
             </div>
 
-            {/* 4. Grid Detail Progres */}
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-              {/* Session Attendance Summary */}
               <div className="rounded-2xl border border-slate-200 bg-white p-6 space-y-4">
                 <h3 className="text-sm font-bold text-slate-900 border-b border-slate-100 pb-3">
-                  Session Attendance Summary
+                  {t('attendanceSummaryTitle')}
                 </h3>
                 <AttendanceDonutChart
                   present={attendanceCounts.present}
@@ -424,10 +458,9 @@ export default function ParentPortalPage() {
                 />
               </div>
 
-              {/* Skill Ladder */}
               <div className="rounded-2xl border border-slate-200 bg-white p-6 space-y-4">
                 <h3 className="text-sm font-bold text-slate-900 border-b border-slate-100 pb-3">
-                  Skill Ladder
+                  {t('skillLadderTitle')}
                 </h3>
                 <div className="space-y-3.5">
                   {skillProgress.map((sk) => (
@@ -450,25 +483,20 @@ export default function ParentPortalPage() {
                 </div>
               </div>
 
-              {/* Weekend At-Home Extension */}
               <div className="rounded-2xl border border-amber-200/80 bg-amber-50/50 p-6 space-y-3">
                 <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
                   <Home className="w-4 h-4 text-amber-600" />
-                  Weekend At-Home Extension
+                  {t('weekendExtTitle')}
                 </h3>
                 <p className="text-sm text-slate-700 leading-relaxed">
                   Ajak ananda membuat jembatan mini dari stik es krim atau kardus bekas di rumah, lalu uji berapa banyak mainan kecil yang bisa ditahan oleh jembatan tersebut!
                 </p>
-                <p className="text-xs text-amber-800 font-medium">
-                  Tips: Tanyakan &ldquo;Bagian mana yang paling kuat dan kenapa?&rdquo; untuk melatih nalar ilmiahnya.
-                </p>
               </div>
 
-              {/* Message the Admin Team */}
               <div className="rounded-2xl border border-slate-200 bg-white p-6 space-y-3">
                 <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
                   <MessageSquare className="w-4 h-4 text-indigo-600" />
-                  Message the Admin Team
+                  {t('messageAdminTitle')}
                 </h3>
                 {messageSent && (
                   <div className="rounded-xl bg-emerald-50 border border-emerald-200 px-3 py-2 text-xs font-medium text-emerald-800 flex items-center gap-2">
@@ -491,19 +519,18 @@ export default function ParentPortalPage() {
                       style={{ backgroundColor: themeColor }}
                     >
                       <Send className="w-3.5 h-3.5" />
-                      Kirim Pesan
+                      {t('sendMessageBtn')}
                     </button>
                   </div>
                 </form>
               </div>
             </div>
 
-            {/* 5. Learning Moment Highlights / Dokumentasi Google Drive */}
             <div className="rounded-2xl border border-slate-200 bg-white p-6 space-y-4">
               <div className="flex items-center justify-between border-b border-slate-100 pb-3">
                 <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
                   <FolderOpen className="w-4 h-4 text-indigo-600" />
-                  Learning Moment Highlights / Dokumentasi
+                  {t('highlightsTitle')}
                 </h3>
                 <span className="text-xs text-slate-400">
                   {gdriveHighlights.length} tautan tersedia

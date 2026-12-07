@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
   AlertCircle,
   BookOpen,
@@ -9,10 +9,13 @@ import {
   Globe,
   LayoutDashboard,
   Loader2,
+  LogOut,
   Shield,
   Users,
 } from 'lucide-react';
 import { supabase } from '../lib/supabase';
+import { useAuth } from '../context/AuthContext';
+import { useLanguage } from '../context/LanguageContext';
 import SchoolLogo from '../components/SchoolLogo';
 import PortalDashboardTab from '../components/portal/PortalDashboardTab';
 import PortalCurriculumTab from '../components/portal/PortalCurriculumTab';
@@ -23,15 +26,19 @@ import PortalManageAccountsTab from '../components/portal/PortalManageAccountsTa
 
 export default function SchoolPortalPage() {
   const { slug } = useParams();
+  const navigate = useNavigate();
+  const { signOut } = useAuth();
+  const { lang, toggleLanguage, t } = useLanguage();
 
   const [project, setProject] = useState(null);
+  const [classes, setClasses] = useState([]);
+  const [accounts, setAccounts] = useState([]);
   const [students, setStudents] = useState([]);
   const [observations, setObservations] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
   const [role, setRole] = useState('ADMIN'); // ADMIN | GURU
-  const [lang, setLang] = useState('ID'); // ID | EN
   const [selectedClass, setSelectedClass] = useState('ALL');
   const [activeTab, setActiveTab] = useState('dashboard');
   const [quickObserveStudentId, setQuickObserveStudentId] = useState(null);
@@ -52,7 +59,22 @@ export default function SchoolPortalPage() {
       return;
     }
 
-    const [{ data: studentsData }, { data: obsData }] = await Promise.all([
+    const [
+      { data: classesData },
+      { data: accountsData },
+      { data: studentsData },
+      { data: obsData },
+    ] = await Promise.all([
+      supabase
+        .from('classes')
+        .select('*')
+        .eq('project_id', projectData.id)
+        .order('class_name', { ascending: true }),
+      supabase
+        .from('school_accounts')
+        .select('*')
+        .eq('project_id', projectData.id)
+        .order('created_at', { ascending: false }),
       supabase
         .from('students')
         .select('*')
@@ -66,6 +88,8 @@ export default function SchoolPortalPage() {
     ]);
 
     setProject(projectData);
+    setClasses(classesData || []);
+    setAccounts(accountsData || []);
     setStudents(studentsData || []);
     setObservations(obsData || []);
     setLoading(false);
@@ -75,10 +99,10 @@ export default function SchoolPortalPage() {
     loadPortalData();
   }, [loadPortalData]);
 
+  // Dropdown Class View dinamis mengambil langsung dari tabel classes
   const classOptions = useMemo(() => {
-    const set = new Set(students.map((s) => s.class_name).filter(Boolean));
-    return Array.from(set).sort();
-  }, [students]);
+    return classes.map((c) => c.class_name).filter(Boolean);
+  }, [classes]);
 
   const subNavTabs = useMemo(() => {
     if (!project) return [];
@@ -88,47 +112,47 @@ export default function SchoolPortalPage() {
     if (features.dashboard !== false) {
       tabs.push({
         key: 'dashboard',
-        label: 'Dashboard',
+        label: t('tabDashboard'),
         icon: LayoutDashboard,
       });
     }
     if (features.curriculum !== false) {
       tabs.push({
         key: 'curriculum',
-        label: 'Curriculum',
+        label: t('tabCurriculum'),
         icon: BookOpen,
       });
     }
     if (features.lesson_planner !== false) {
       tabs.push({
         key: 'planner',
-        label: 'Lesson Planner',
+        label: t('tabPlanner'),
         icon: Calendar,
       });
     }
     if (features.observation_checklist !== false) {
       tabs.push({
         key: 'observation',
-        label: 'Observation & Checklist',
+        label: t('tabObservation'),
         icon: ClipboardCheck,
       });
     }
     if (features.learning_journal !== false) {
       tabs.push({
         key: 'journal',
-        label: 'Learning Journal',
+        label: t('tabJournal'),
         icon: FileSpreadsheet,
       });
     }
     if (role === 'ADMIN' && features.manage_accounts !== false) {
       tabs.push({
         key: 'accounts',
-        label: 'Manage Accounts',
+        label: t('tabAccounts'),
         icon: Users,
       });
     }
     return tabs;
-  }, [project, role]);
+  }, [project, role, t]);
 
   useEffect(() => {
     if (subNavTabs.length > 0 && !subNavTabs.some((t) => t.key === activeTab)) {
@@ -139,6 +163,11 @@ export default function SchoolPortalPage() {
   const handleQuickLogStudent = (studentId) => {
     setQuickObserveStudentId(studentId);
     setActiveTab('observation');
+  };
+
+  const handleGlobalLogout = async () => {
+    await signOut();
+    navigate('/login', { replace: true });
   };
 
   if (loading) {
@@ -199,7 +228,7 @@ export default function SchoolPortalPage() {
                   }`}
                 >
                   <Shield className="w-3 h-3" />
-                  {role === 'ADMIN' ? 'ADMINISTRATOR' : 'TUTOR / GURU'}
+                  {role === 'ADMIN' ? t('roleAdmin') : t('roleTutor')}
                 </span>
               </div>
               <p className="text-[11px] text-slate-400 font-mono">
@@ -208,14 +237,16 @@ export default function SchoolPortalPage() {
             </div>
           </div>
 
-          <div className="flex items-center gap-2 sm:gap-3">
-            {/* Class View Dropdown */}
+          <div className="flex items-center gap-2 sm:gap-2.5">
+            {/* Dynamic Class View Dropdown dari tabel classes */}
             <select
               value={selectedClass}
               onChange={(e) => setSelectedClass(e.target.value)}
               className="hidden md:block rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700"
             >
-              <option value="ALL">Class View: All Classes</option>
+              <option value="ALL">
+                {t('classView')}: {t('allClasses')}
+              </option>
               {classOptions.map((cls) => (
                 <option key={cls} value={cls}>
                   {project.school_name} - {cls}
@@ -226,16 +257,16 @@ export default function SchoolPortalPage() {
             {/* Toggle Bahasa ID / EN */}
             <button
               type="button"
-              onClick={() => setLang((prev) => (prev === 'ID' ? 'EN' : 'ID'))}
-              className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-50"
-              title="Ganti Bahasa"
+              onClick={toggleLanguage}
+              className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-50 transition"
+              title="Ganti Bahasa (ID / EN)"
             >
-              <Globe className="w-3.5 h-3.5 text-slate-500" />
+              <Globe className="w-3.5 h-3.5 text-indigo-600" />
               {lang}
             </button>
 
             {/* Role Switcher untuk Demo Admin / Guru */}
-            <div className="inline-flex rounded-xl bg-slate-100 p-1">
+            <div className="hidden sm:inline-flex rounded-xl bg-slate-100 p-1">
               <button
                 type="button"
                 onClick={() => setRole('ADMIN')}
@@ -245,7 +276,7 @@ export default function SchoolPortalPage() {
                     : 'text-slate-500'
                 }`}
               >
-                Admin
+                {t('adminBtn')}
               </button>
               <button
                 type="button"
@@ -256,9 +287,19 @@ export default function SchoolPortalPage() {
                     : 'text-slate-500'
                 }`}
               >
-                Guru
+                {t('guruBtn')}
               </button>
             </div>
+
+            {/* Tombol Keluar (Logout) Global — Selalu Tampil di Semua Tab */}
+            <button
+              type="button"
+              onClick={handleGlobalLogout}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-100 transition shrink-0"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              <span>{t('logout')}</span>
+            </button>
           </div>
         </div>
 
@@ -308,7 +349,6 @@ export default function SchoolPortalPage() {
 
         {activeTab === 'dashboard' && subNavTabs.some((t) => t.key === 'dashboard') && (
           <PortalDashboardTab
-            lang={lang}
             role={role}
             schoolName={project.school_name}
             themeColor={themeColor}
@@ -321,18 +361,32 @@ export default function SchoolPortalPage() {
         )}
 
         {activeTab === 'curriculum' && (
-          <PortalCurriculumTab lang={lang} themeColor={themeColor} />
+          <PortalCurriculumTab
+            projectId={project.id}
+            themeColor={themeColor}
+            classes={classes}
+            onClassAdded={(newCls) =>
+              setClasses((prev) =>
+                [...prev, newCls].sort((a, b) =>
+                  a.class_name.localeCompare(b.class_name)
+                )
+              )
+            }
+            onClassDeleted={(clsId) =>
+              setClasses((prev) => prev.filter((c) => c.id !== clsId))
+            }
+          />
         )}
 
         {activeTab === 'planner' && (
-          <PortalLessonPlannerTab lang={lang} themeColor={themeColor} />
+          <PortalLessonPlannerTab themeColor={themeColor} />
         )}
 
         {activeTab === 'observation' && (
           <PortalObservationTab
-            lang={lang}
             projectId={project.id}
             themeColor={themeColor}
+            classes={classes}
             students={students}
             observations={observations}
             selectedClass={selectedClass}
@@ -344,6 +398,9 @@ export default function SchoolPortalPage() {
                   a.student_name.localeCompare(b.student_name)
                 )
               )
+            }
+            onAccountAdded={(newAcc) =>
+              setAccounts((prev) => [newAcc, ...prev])
             }
             onStudentDeleted={(stuId) => {
               setStudents((prev) => prev.filter((s) => s.id !== stuId));
@@ -376,7 +433,23 @@ export default function SchoolPortalPage() {
         )}
 
         {activeTab === 'accounts' && role === 'ADMIN' && (
-          <PortalManageAccountsTab themeColor={themeColor} />
+          <PortalManageAccountsTab
+            projectId={project.id}
+            themeColor={themeColor}
+            accounts={accounts}
+            classes={classes}
+            onAccountAdded={(newAcc) =>
+              setAccounts((prev) => [newAcc, ...prev])
+            }
+            onAccountUpdated={(updatedAcc) =>
+              setAccounts((prev) =>
+                prev.map((a) => (a.id === updatedAcc.id ? updatedAcc : a))
+              )
+            }
+            onAccountDeleted={(accId) =>
+              setAccounts((prev) => prev.filter((a) => a.id !== accId))
+            }
+          />
         )}
       </main>
     </div>
