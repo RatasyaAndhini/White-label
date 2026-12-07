@@ -14,7 +14,6 @@ import {
   ShieldCheck,
   Sparkles,
   Trash2,
-  Users,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { supabase } from '../lib/supabase';
@@ -81,9 +80,22 @@ export default function DashboardPage() {
   };
 
   const handleCopyLink = async (key, url) => {
-    await navigator.clipboard.writeText(url);
-    setCopiedKey(key);
-    setTimeout(() => setCopiedKey(''), 2000);
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(url);
+      } else {
+        const textarea = document.createElement('textarea');
+        textarea.value = url;
+        document.body.appendChild(textarea);
+        textarea.select();
+        document.execCommand('copy');
+        document.body.removeChild(textarea);
+      }
+      setCopiedKey(key);
+      setTimeout(() => setCopiedKey(''), 2000);
+    } catch {
+      setError('Gagal menyalin link. Silakan salin manual dari address bar.');
+    }
   };
 
   const displayName =
@@ -214,7 +226,6 @@ export default function DashboardPage() {
               const projectSlug =
                 project.slug || generateSlug(project.school_name);
               const schoolPortalUrl = `${window.location.origin}/s/${projectSlug}`;
-              const parentPortalUrl = `${window.location.origin}/p/${projectSlug}`;
 
               return (
                 <div
@@ -255,13 +266,13 @@ export default function DashboardPage() {
                       </span>
                     </div>
 
-                    {/* 2 Tombol Copy Link Terpisah */}
-                    <div className="mt-4 space-y-2 rounded-xl bg-slate-50 border border-slate-200/80 p-3">
+                    {/* 1 Link Utama Portal Sekolah (Admin, Guru, & Orang Tua) */}
+                    <div className="mt-4 rounded-xl bg-slate-50 border border-slate-200/80 p-3 space-y-2">
                       <div className="flex items-center justify-between gap-2">
                         <div className="flex items-center gap-1.5 min-w-0">
                           <ShieldCheck className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
                           <span className="text-[11px] font-semibold text-slate-700 truncate">
-                            Portal Sekolah (Admin &amp; Guru)
+                            Link Portal Sekolah (Semua Role)
                           </span>
                         </div>
                         <div className="flex items-center gap-1 shrink-0">
@@ -270,12 +281,12 @@ export default function DashboardPage() {
                             onClick={() =>
                               handleCopyLink(`s-${project.id}`, schoolPortalUrl)
                             }
-                            className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-100 transition"
+                            className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-100 transition"
                           >
                             {copiedKey === `s-${project.id}` ? (
                               <>
                                 <Check className="w-3 h-3 text-emerald-600" />
-                                Tersalin
+                                Tersalin!
                               </>
                             ) : (
                               <>
@@ -295,45 +306,9 @@ export default function DashboardPage() {
                           </Link>
                         </div>
                       </div>
-
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-1.5 min-w-0">
-                          <Users className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                          <span className="text-[11px] font-semibold text-slate-700 truncate">
-                            Portal Orang Tua (Parents)
-                          </span>
-                        </div>
-                        <div className="flex items-center gap-1 shrink-0">
-                          <button
-                            type="button"
-                            onClick={() =>
-                              handleCopyLink(`p-${project.id}`, parentPortalUrl)
-                            }
-                            className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-100 transition"
-                          >
-                            {copiedKey === `p-${project.id}` ? (
-                              <>
-                                <Check className="w-3 h-3 text-emerald-600" />
-                                Tersalin
-                              </>
-                            ) : (
-                              <>
-                                <Copy className="w-3 h-3" />
-                                Copy Link
-                              </>
-                            )}
-                          </button>
-                          <Link
-                            to={`/p/${projectSlug}`}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            title="Buka Portal Orang Tua"
-                            className="p-1 rounded-md border border-slate-200 bg-white text-slate-600 hover:text-emerald-600 hover:bg-slate-100 transition"
-                          >
-                            <ExternalLink className="w-3 h-3" />
-                          </Link>
-                        </div>
-                      </div>
+                      <p className="text-[11px] font-mono text-slate-500 truncate bg-white border border-slate-200/70 rounded-lg px-2.5 py-1">
+                        {schoolPortalUrl}
+                      </p>
                     </div>
                   </div>
 

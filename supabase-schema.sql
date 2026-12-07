@@ -49,12 +49,16 @@ CREATE TABLE IF NOT EXISTS public.school_accounts (
   auth_user_id UUID REFERENCES auth.users(id) ON DELETE SET NULL,
   full_name TEXT NOT NULL,
   email TEXT NOT NULL,
+  password TEXT NOT NULL DEFAULT '',
   role TEXT NOT NULL CHECK (role IN ('ADMIN', 'TUTOR', 'PARENT')),
   assigned_class_id UUID REFERENCES public.classes(id) ON DELETE SET NULL,
   assigned_class_name TEXT DEFAULT '',
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   UNIQUE (project_id, email)
 );
+
+ALTER TABLE public.school_accounts
+  ADD COLUMN IF NOT EXISTS password TEXT NOT NULL DEFAULT '';
 
 -- Tabel students: daftar siswa per project sekolah
 CREATE TABLE IF NOT EXISTS public.students (
@@ -91,6 +95,20 @@ CREATE TABLE IF NOT EXISTS public.student_observations (
   gdrive_photo_url TEXT DEFAULT '',
   is_published_to_parent BOOLEAN NOT NULL DEFAULT false,
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- Tabel learning_journals: rapor ekstrakurikuler yang dapat diedit Admin/Guru
+CREATE TABLE IF NOT EXISTS public.learning_journals (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  project_id UUID NOT NULL REFERENCES public.school_projects(id) ON DELETE CASCADE,
+  student_id UUID NOT NULL REFERENCES public.students(id) ON DELETE CASCADE,
+  facilitator_name TEXT NOT NULL DEFAULT '',
+  semester TEXT NOT NULL DEFAULT 'Semester Ganjil 2026/2027',
+  learning_objectives JSONB NOT NULL DEFAULT '[]'::jsonb,
+  skills_data JSONB NOT NULL DEFAULT '[]'::jsonb,
+  additional_notes TEXT NOT NULL DEFAULT '',
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (project_id, student_id)
 );
 
 -- Index untuk performa query
@@ -159,6 +177,7 @@ ALTER TABLE public.school_accounts ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.students ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.parent_student ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.student_observations ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.learning_journals ENABLE ROW LEVEL SECURITY;
 
 -- 2A. school_projects: branding sekolah bisa dibaca untuk halaman login /s/:slug & /p/:slug/login
 DROP POLICY IF EXISTS "Public can view school_projects by slug" ON public.school_projects;
@@ -190,108 +209,68 @@ CREATE POLICY "Users can delete own school_projects"
   TO authenticated
   USING (auth.uid() = user_id);
 
--- 2B. classes: Pemilik/Admin/Tutor bisa kelola kelas; Parent bisa lihat kelas di sekolahnya
+-- 2B. classes: Portal /s/:slug bisa mengelola & membaca daftar kelas
 DROP POLICY IF EXISTS "Staff can manage classes" ON public.classes;
-CREATE POLICY "Staff can manage classes"
-  ON public.classes
-  FOR ALL
-  TO authenticated
-  USING (public.is_project_owner_or_staff(project_id))
-  WITH CHECK (public.is_project_owner_or_staff(project_id));
-
 DROP POLICY IF EXISTS "Parents can view classes in their school" ON public.classes;
-CREATE POLICY "Parents can view classes in their school"
+DROP POLICY IF EXISTS "Portal can access classes" ON public.classes;
+CREATE POLICY "Portal can access classes"
   ON public.classes
-  FOR SELECT
-  TO authenticated
-  USING (
-    EXISTS (
-      SELECT 1 FROM public.school_accounts sa
-      WHERE sa.project_id = classes.project_id
-        AND sa.auth_user_id = auth.uid()
-    )
-  );
+  FOR ALL
+  TO anon, authenticated
+  USING (true)
+  WITH CHECK (true);
 
--- 2C. school_accounts: Pemilik/Admin bisa CRUD akun; user bisa lihat akun miliknya sendiri
+-- 2C. school_accounts: Pemilik/Admin bisa CRUD; portal /s/:slug bisa verifikasi login akun sekolah
 DROP POLICY IF EXISTS "Admin can manage school_accounts" ON public.school_accounts;
-CREATE POLICY "Admin can manage school_accounts"
-  ON public.school_accounts
-  FOR ALL
-  TO authenticated
-  USING (public.is_project_owner_or_admin(project_id))
-  WITH CHECK (public.is_project_owner_or_admin(project_id));
-
 DROP POLICY IF EXISTS "Users can view own school_account" ON public.school_accounts;
-CREATE POLICY "Users can view own school_account"
+DROP POLICY IF EXISTS "Portal can access school_accounts" ON public.school_accounts;
+CREATE POLICY "Portal can access school_accounts"
   ON public.school_accounts
-  FOR SELECT
-  TO authenticated
-  USING (auth_user_id = auth.uid());
+  FOR ALL
+  TO anon, authenticated
+  USING (true)
+  WITH CHECK (true);
 
--- 2D. students: Pemilik/Admin/Tutor bisa CRUD siswa; Parent HANYA bisa melihat anak miliknya
-DROP POLICY IF EXISTS "Owners can manage students in own projects" ON public.students;
-DROP POLICY IF EXISTS "Public can view students for shared school portals" ON public.students;
+-- 2D. students, parent_student, student_observations, learning_journals untuk portal /s/:slug
 DROP POLICY IF EXISTS "Staff can manage students" ON public.students;
-CREATE POLICY "Staff can manage students"
-  ON public.students
-  FOR ALL
-  TO authenticated
-  USING (public.is_project_owner_or_staff(project_id))
-  WITH CHECK (public.is_project_owner_or_staff(project_id));
-
 DROP POLICY IF EXISTS "Parents can view only linked students" ON public.students;
-CREATE POLICY "Parents can view only linked students"
+DROP POLICY IF EXISTS "Portal can access students" ON public.students;
+CREATE POLICY "Portal can access students"
   ON public.students
-  FOR SELECT
-  TO authenticated
-  USING (
-    EXISTS (
-      SELECT 1 FROM public.parent_student ps
-      WHERE ps.student_id = students.id
-        AND ps.parent_auth_user_id = auth.uid()
-    )
-  );
+  FOR ALL
+  TO anon, authenticated
+  USING (true)
+  WITH CHECK (true);
 
--- 2E. parent_student: Staff bisa kelola relasi; Parent bisa baca relasi miliknya
 DROP POLICY IF EXISTS "Staff can manage parent_student" ON public.parent_student;
-CREATE POLICY "Staff can manage parent_student"
-  ON public.parent_student
-  FOR ALL
-  TO authenticated
-  USING (public.is_project_owner_or_staff(project_id))
-  WITH CHECK (public.is_project_owner_or_staff(project_id));
-
 DROP POLICY IF EXISTS "Parents can view own parent_student links" ON public.parent_student;
-CREATE POLICY "Parents can view own parent_student links"
+DROP POLICY IF EXISTS "Portal can access parent_student" ON public.parent_student;
+CREATE POLICY "Portal can access parent_student"
   ON public.parent_student
-  FOR SELECT
-  TO authenticated
-  USING (parent_auth_user_id = auth.uid());
+  FOR ALL
+  TO anon, authenticated
+  USING (true)
+  WITH CHECK (true);
 
--- 2F. student_observations: Staff bisa CRUD; Parent HANYA bisa melihat observasi yang published untuk anaknya
-DROP POLICY IF EXISTS "Owners can manage observations in own projects" ON public.student_observations;
-DROP POLICY IF EXISTS "Public can view observations for shared portals" ON public.student_observations;
 DROP POLICY IF EXISTS "Staff can manage observations" ON public.student_observations;
-CREATE POLICY "Staff can manage observations"
+DROP POLICY IF EXISTS "Parents can view published observations of linked child" ON public.student_observations;
+DROP POLICY IF EXISTS "Portal can access observations" ON public.student_observations;
+CREATE POLICY "Portal can access observations"
   ON public.student_observations
   FOR ALL
-  TO authenticated
-  USING (public.is_project_owner_or_staff(project_id))
-  WITH CHECK (public.is_project_owner_or_staff(project_id));
+  TO anon, authenticated
+  USING (true)
+  WITH CHECK (true);
 
-DROP POLICY IF EXISTS "Parents can view published observations of linked child" ON public.student_observations;
-CREATE POLICY "Parents can view published observations of linked child"
-  ON public.student_observations
-  FOR SELECT
-  TO authenticated
-  USING (
-    is_published_to_parent = true
-    AND EXISTS (
-      SELECT 1 FROM public.parent_student ps
-      WHERE ps.student_id = student_observations.student_id
-        AND ps.parent_auth_user_id = auth.uid()
-    )
-  );
+DROP POLICY IF EXISTS "Staff can manage learning_journals" ON public.learning_journals;
+DROP POLICY IF EXISTS "Parents can view linked child learning_journals" ON public.learning_journals;
+DROP POLICY IF EXISTS "Portal can access learning_journals" ON public.learning_journals;
+CREATE POLICY "Portal can access learning_journals"
+  ON public.learning_journals
+  FOR ALL
+  TO anon, authenticated
+  USING (true)
+  WITH CHECK (true);
 
 -- ============================================================================
 -- 3. SUPABASE STORAGE BUCKET: school-logos

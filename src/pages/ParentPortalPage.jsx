@@ -30,15 +30,20 @@ function parseMissionNumber(missionName = 'Misi 1') {
   return match ? Number(match[0]) : 1;
 }
 
-export default function ParentPortalPage() {
+export default function ParentPortalPage({
+  embeddedProject = null,
+  embeddedSession = null,
+  onEmbeddedLogout,
+}) {
   const { slug, projectId } = useParams();
   const navigate = useNavigate();
   const { user, loading: authLoading, signOut } = useAuth();
   const { lang, toggleLanguage, t } = useLanguage();
 
-  const [project, setProject] = useState(null);
+  const [project, setProject] = useState(embeddedProject);
   const [students, setStudents] = useState([]);
   const [observations, setObservations] = useState([]);
+  const [journals, setJournals] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
@@ -49,24 +54,29 @@ export default function ParentPortalPage() {
   const [messageSent, setMessageSent] = useState(false);
 
   useEffect(() => {
-    if (authLoading || !user) return;
+    const activeUserId = embeddedSession?.auth_user_id || user?.id;
+    const activeAccountId = embeddedSession?.id;
+    if (!embeddedSession && (authLoading || !user)) return;
 
     let mounted = true;
     const loadPortal = async () => {
       setLoading(true);
       setError('');
 
-      let query = supabase.from('school_projects').select('*');
-      if (slug) query = query.eq('slug', slug);
-      else if (projectId) query = query.eq('id', projectId);
+      let projectData = embeddedProject;
+      if (!projectData) {
+        let query = supabase.from('school_projects').select('*');
+        if (slug) query = query.eq('slug', slug);
+        else if (projectId) query = query.eq('id', projectId);
 
-      const { data: projectData, error: projError } = await query.single();
-
-      if (!mounted) return;
-      if (projError || !projectData) {
-        setError('Portal Orang Tua tidak ditemukan.');
-        setLoading(false);
-        return;
+        const { data, error: projError } = await query.single();
+        if (!mounted) return;
+        if (projError || !data) {
+          setError('Portal Orang Tua tidak ditemukan.');
+          setLoading(false);
+          return;
+        }
+        projectData = data;
       }
 
       if (projectData.enabled_features?.parent_portal === false) {
@@ -75,28 +85,61 @@ export default function ParentPortalPage() {
         return;
       }
 
-      // RLS otomatis memfilter students & observations hanya untuk anak yang terhubung dengan orang tua ini
-      const [{ data: studentsData }, { data: obsData }] = await Promise.all([
-        supabase
-          .from('students')
-          .select('*')
+      // Cari relasi anak milik orang tua ini di parent_student
+      let linkedStudentIds = [];
+      if (activeAccountId) {
+        const { data: links } = await supabase
+          .from('parent_student')
+          .select('student_id')
           .eq('project_id', projectData.id)
-          .order('student_name', { ascending: true }),
-        supabase
-          .from('student_observations')
-          .select('*')
+          .eq('parent_account_id', activeAccountId);
+        linkedStudentIds = (links || []).map((l) => l.student_id);
+      } else if (activeUserId) {
+        const { data: links } = await supabase
+          .from('parent_student')
+          .select('student_id')
           .eq('project_id', projectData.id)
-          .eq('is_published_to_parent', true)
-          .order('updated_at', { ascending: false }),
-      ]);
+          .eq('parent_auth_user_id', activeUserId);
+        linkedStudentIds = (links || []).map((l) => l.student_id);
+      }
+
+      let studentsData = [];
+      let obsData = [];
+      let journalsData = [];
+
+      if (linkedStudentIds.length > 0) {
+        const [stuRes, obsRes, jRes] = await Promise.all([
+          supabase
+            .from('students')
+            .select('*')
+            .eq('project_id', projectData.id)
+            .in('id', linkedStudentIds)
+            .order('student_name', { ascending: true }),
+          supabase
+            .from('student_observations')
+            .select('*')
+            .eq('project_id', projectData.id)
+            .in('student_id', linkedStudentIds)
+            .eq('is_published_to_parent', true)
+            .order('updated_at', { ascending: false }),
+          supabase
+            .from('learning_journals')
+            .select('*')
+            .eq('project_id', projectData.id)
+            .in('student_id', linkedStudentIds),
+        ]);
+        studentsData = stuRes.data || [];
+        obsData = obsRes.data || [];
+        journalsData = jRes.data || [];
+      }
 
       if (!mounted) return;
-      const loadedStudents = studentsData || [];
       setProject(projectData);
-      setStudents(loadedStudents);
-      setObservations(obsData || []);
-      if (loadedStudents.length > 0) {
-        setSelectedStudentId(loadedStudents[0].id);
+      setStudents(studentsData);
+      setObservations(obsData);
+      setJournals(journalsData);
+      if (studentsData.length > 0) {
+        setSelectedStudentId(studentsData[0].id);
       }
       setLoading(false);
     };
@@ -105,7 +148,7 @@ export default function ParentPortalPage() {
     return () => {
       mounted = false;
     };
-  }, [slug, projectId, user, authLoading]);
+  }, [slug, projectId, user, authLoading, embeddedProject, embeddedSession]);
 
   const activeStudent = useMemo(
     () => students.find((s) => s.id === selectedStudentId) || students[0] || null,
@@ -137,15 +180,19 @@ export default function ParentPortalPage() {
     return { present, excused, sick };
   }, [childObservations]);
 
-  // Wajib login untuk /p/:slug — jika belum login, paksa redirect ke /p/:slug/login
-  if (!authLoading && !user) {
+  // Wajib login: jika tidak ada embeddedSession maupun user, redirect ke /s/:slug
+  if (!embeddedSession && !authLoading && !user) {
     if (slug) {
-      return <Navigate to={`/p/${slug}/login`} replace />;
+      return <Navigate to={`/s/${slug}`} replace />;
     }
     return <Navigate to="/login" replace />;
   }
 
   const handleLogout = async () => {
+    if (onEmbeddedLogout) {
+      await onEmbeddedLogout();
+      return;
+    }
     await signOut();
     if (slug) {
       navigate(`/p/${slug}/login`, { replace: true });
@@ -162,7 +209,7 @@ export default function ParentPortalPage() {
     setTimeout(() => setMessageSent(false), 3500);
   };
 
-  if (authLoading || loading) {
+  if ((!embeddedSession && authLoading) || loading) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-slate-50">
         <div className="flex flex-col items-center gap-3">
@@ -326,11 +373,13 @@ export default function ParentPortalPage() {
           </div>
         ) : activeTab === 'journal' ? (
           <PortalLearningJournalTab
+            projectId={project.id}
             schoolName={project.school_name}
             logoUrl={project.logo_url}
             themeColor={themeColor}
             students={students}
             observations={observations}
+            journals={journals}
             selectedStudentId={activeStudent.id}
             hideStudentSelector
           />

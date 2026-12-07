@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useParams } from 'react-router-dom';
 import {
   AlertCircle,
+  ArrowRight,
   BookOpen,
   Calendar,
   ClipboardCheck,
@@ -9,97 +10,163 @@ import {
   Globe,
   LayoutDashboard,
   Loader2,
+  Lock,
   LogOut,
+  Mail,
   Shield,
   Users,
 } from 'lucide-react';
-import { supabase } from '../lib/supabase';
-import { useAuth } from '../context/AuthContext';
+import { supabase, supabaseAuthCreator } from '../lib/supabase';
 import { useLanguage } from '../context/LanguageContext';
 import SchoolLogo from '../components/SchoolLogo';
+import PasswordInput from '../components/PasswordInput';
 import PortalDashboardTab from '../components/portal/PortalDashboardTab';
 import PortalCurriculumTab from '../components/portal/PortalCurriculumTab';
 import PortalLessonPlannerTab from '../components/portal/PortalLessonPlannerTab';
 import PortalObservationTab from '../components/portal/PortalObservationTab';
 import PortalLearningJournalTab from '../components/portal/PortalLearningJournalTab';
 import PortalManageAccountsTab from '../components/portal/PortalManageAccountsTab';
+import ParentPortalPage from './ParentPortalPage';
+
+function readStoredSchoolSession(slug) {
+  try {
+    const raw = localStorage.getItem(`school_session_${slug}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (parsed && parsed.id && parsed.role && parsed.project_id) {
+      return parsed;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
 
 export default function SchoolPortalPage() {
   const { slug } = useParams();
-  const navigate = useNavigate();
-  const { signOut } = useAuth();
   const { lang, toggleLanguage, t } = useLanguage();
+
+  // Sesi khusus sekolah di localStorage (nilai awal wajib null jika belum login di /s/:slug)
+  const [schoolSession, setSchoolSession] = useState(() =>
+    readStoredSchoolSession(slug)
+  );
 
   const [project, setProject] = useState(null);
   const [classes, setClasses] = useState([]);
   const [accounts, setAccounts] = useState([]);
   const [students, setStudents] = useState([]);
   const [observations, setObservations] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const [journals, setJournals] = useState([]);
+
+  const [loadingProject, setLoadingProject] = useState(true);
+  const [loadingData, setLoadingData] = useState(false);
   const [error, setError] = useState('');
 
-  const [role, setRole] = useState('ADMIN'); // ADMIN | GURU
+  // Login form state
+  const [loginEmail, setLoginEmail] = useState('');
+  const [loginPassword, setLoginPassword] = useState('');
+  const [loginError, setLoginError] = useState('');
+  const [loggingIn, setLoggingIn] = useState(false);
+
   const [selectedClass, setSelectedClass] = useState('ALL');
   const [activeTab, setActiveTab] = useState('dashboard');
   const [quickObserveStudentId, setQuickObserveStudentId] = useState(null);
 
-  const loadPortalData = useCallback(async () => {
-    setLoading(true);
-    setError('');
+  // Sync session jika slug berubah
+  useEffect(() => {
+    setSchoolSession(readStoredSchoolSession(slug));
+  }, [slug]);
 
-    const { data: projectData, error: projError } = await supabase
-      .from('school_projects')
-      .select('*')
-      .eq('slug', slug)
-      .single();
+  // 1. Load school branding by slug (aman untuk halaman login sebelum masuk)
+  useEffect(() => {
+    let mounted = true;
+    const loadSchoolBranding = async () => {
+      setLoadingProject(true);
+      setError('');
 
-    if (projError || !projectData) {
-      setError('Portal sekolah dengan slug tersebut tidak ditemukan.');
-      setLoading(false);
+      const { data: projectData, error: projError } = await supabase
+        .from('school_projects')
+        .select('*')
+        .eq('slug', slug)
+        .single();
+
+      if (!mounted) return;
+      if (projError || !projectData) {
+        setError('Portal sekolah dengan slug tersebut tidak ditemukan.');
+        setProject(null);
+      } else {
+        setProject(projectData);
+      }
+      setLoadingProject(false);
+    };
+
+    loadSchoolBranding();
+    return () => {
+      mounted = false;
+    };
+  }, [slug]);
+
+  // Normalize role dari schoolSession
+  const normalizedRole = useMemo(() => {
+    const r = String(schoolSession?.role || '').toUpperCase();
+    if (r === 'ADMIN') return 'ADMIN';
+    if (r === 'TUTOR' || r === 'GURU') return 'GURU';
+    if (r === 'PARENT' || r === 'ORANG_TUA') return 'PARENT';
+    return null;
+  }, [schoolSession]);
+
+  // 2. Hanya load data portal jika schoolSession sudah valid & bukan PARENT
+  const loadWorkspaceData = useCallback(async () => {
+    if (!project || !schoolSession || normalizedRole === 'PARENT') {
       return;
     }
 
+    setLoadingData(true);
     const [
       { data: classesData },
       { data: accountsData },
       { data: studentsData },
       { data: obsData },
+      { data: journalsData },
     ] = await Promise.all([
       supabase
         .from('classes')
         .select('*')
-        .eq('project_id', projectData.id)
+        .eq('project_id', project.id)
         .order('class_name', { ascending: true }),
       supabase
         .from('school_accounts')
         .select('*')
-        .eq('project_id', projectData.id)
+        .eq('project_id', project.id)
         .order('created_at', { ascending: false }),
       supabase
         .from('students')
         .select('*')
-        .eq('project_id', projectData.id)
+        .eq('project_id', project.id)
         .order('student_name', { ascending: true }),
       supabase
         .from('student_observations')
         .select('*')
-        .eq('project_id', projectData.id)
+        .eq('project_id', project.id)
         .order('updated_at', { ascending: false }),
+      supabase
+        .from('learning_journals')
+        .select('*')
+        .eq('project_id', project.id),
     ]);
 
-    setProject(projectData);
     setClasses(classesData || []);
     setAccounts(accountsData || []);
     setStudents(studentsData || []);
     setObservations(obsData || []);
-    setLoading(false);
-  }, [slug]);
+    setJournals(journalsData || []);
+    setLoadingData(false);
+  }, [project, schoolSession, normalizedRole]);
 
   useEffect(() => {
-    loadPortalData();
-  }, [loadPortalData]);
+    loadWorkspaceData();
+  }, [loadWorkspaceData]);
 
-  // Dropdown Class View dinamis mengambil langsung dari tabel classes
   const classOptions = useMemo(() => {
     return classes.map((c) => c.class_name).filter(Boolean);
   }, [classes]);
@@ -144,7 +211,7 @@ export default function SchoolPortalPage() {
         icon: FileSpreadsheet,
       });
     }
-    if (role === 'ADMIN' && features.manage_accounts !== false) {
+    if (normalizedRole === 'ADMIN' && features.manage_accounts !== false) {
       tabs.push({
         key: 'accounts',
         label: t('tabAccounts'),
@@ -152,7 +219,7 @@ export default function SchoolPortalPage() {
       });
     }
     return tabs;
-  }, [project, role, t]);
+  }, [project, normalizedRole, t]);
 
   useEffect(() => {
     if (subNavTabs.length > 0 && !subNavTabs.some((t) => t.key === activeTab)) {
@@ -160,17 +227,91 @@ export default function SchoolPortalPage() {
     }
   }, [subNavTabs, activeTab]);
 
+  // Validasi login murni terhadap tabel school_accounts milik project.id ini
+  const handleSchoolLogin = async (e) => {
+    e.preventDefault();
+    setLoginError('');
+    const trimmedEmail = loginEmail.trim();
+
+    if (!trimmedEmail || !loginPassword) {
+      setLoginError('Email dan password wajib diisi.');
+      return;
+    }
+
+    setLoggingIn(true);
+    try {
+      const { data: accountRow, error: accErr } = await supabase
+        .from('school_accounts')
+        .select('*')
+        .eq('project_id', project.id)
+        .ilike('email', trimmedEmail)
+        .maybeSingle();
+
+      if (accErr || !accountRow) {
+        setLoggingIn(false);
+        setLoginError(
+          'Email atau password salah, atau akun tidak terdaftar di sekolah ini.'
+        );
+        return;
+      }
+
+      let isPasswordValid = false;
+      if (accountRow.password && accountRow.password.length > 0) {
+        isPasswordValid = accountRow.password === loginPassword;
+      } else {
+        // Fallback jika akun lama belum menyimpan kolom password
+        const { error: authCheckErr } =
+          await supabaseAuthCreator.auth.signInWithPassword({
+            email: trimmedEmail,
+            password: loginPassword,
+          });
+        isPasswordValid = !authCheckErr;
+      }
+
+      if (!isPasswordValid) {
+        setLoggingIn(false);
+        setLoginError(
+          'Email atau password salah, atau akun tidak terdaftar di sekolah ini.'
+        );
+        return;
+      }
+
+      const sessionPayload = {
+        id: accountRow.id,
+        project_id: accountRow.project_id,
+        auth_user_id: accountRow.auth_user_id,
+        full_name: accountRow.full_name,
+        email: accountRow.email,
+        role: accountRow.role,
+        assigned_class_id: accountRow.assigned_class_id,
+        assigned_class_name: accountRow.assigned_class_name,
+      };
+
+      localStorage.setItem(
+        `school_session_${slug}`,
+        JSON.stringify(sessionPayload)
+      );
+      setSchoolSession(sessionPayload);
+      setLoginPassword('');
+    } catch {
+      setLoginError('Terjadi kesalahan saat memverifikasi akun.');
+    } finally {
+      setLoggingIn(false);
+    }
+  };
+
+  const handleSchoolLogout = () => {
+    localStorage.removeItem(`school_session_${slug}`);
+    setSchoolSession(null);
+    setLoginPassword('');
+  };
+
   const handleQuickLogStudent = (studentId) => {
     setQuickObserveStudentId(studentId);
     setActiveTab('observation');
   };
 
-  const handleGlobalLogout = async () => {
-    await signOut();
-    navigate('/login', { replace: true });
-  };
-
-  if (loading) {
+  if (loadingProject) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-slate-50">
         <div className="flex flex-col items-center gap-3">
@@ -191,10 +332,10 @@ export default function SchoolPortalPage() {
           </h1>
           <p className="text-sm text-slate-500">{error}</p>
           <Link
-            to="/dashboard"
+            to="/login"
             className="inline-block mt-2 text-xs font-semibold text-indigo-600 hover:underline"
           >
-            Kembali ke EduForge Dashboard
+            Masuk ke EduForge Builder
           </Link>
         </div>
       </div>
@@ -203,9 +344,117 @@ export default function SchoolPortalPage() {
 
   const themeColor = project.theme_color || '#4f46e5';
 
+  // GUARD PALING ATAS: Wajib tampilkan Halaman Login Sekolah jika belum ada schoolSession
+  if (!schoolSession || schoolSession.project_id !== project.id) {
+    return (
+      <div className="min-h-screen bg-slate-50 flex flex-col justify-center py-12 px-4 sm:px-6 lg:px-8">
+        <div className="sm:mx-auto sm:w-full sm:max-w-md text-center">
+          <div className="flex justify-center">
+            <SchoolLogo
+              logoUrl={project.logo_url}
+              schoolName={project.school_name}
+              themeColor={themeColor}
+              size="lg"
+            />
+          </div>
+          <h1 className="mt-4 text-2xl font-bold tracking-tight text-slate-900">
+            {project.school_name}
+          </h1>
+          <p className="mt-1 text-sm text-slate-500">
+            Masuk sebagai Admin, Guru/Tutor, atau Orang Tua
+          </p>
+        </div>
+
+        <div className="mt-7 sm:mx-auto sm:w-full sm:max-w-md">
+          <div className="bg-white py-8 px-6 shadow-sm ring-1 ring-slate-200 rounded-2xl sm:px-8">
+            {loginError && (
+              <div className="mb-5 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-700 flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 shrink-0" />
+                <span>{loginError}</span>
+              </div>
+            )}
+
+            <form onSubmit={handleSchoolLogin} className="space-y-4">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                  Email
+                </label>
+                <div className="relative">
+                  <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="email"
+                    required
+                    value={loginEmail}
+                    onChange={(e) => setLoginEmail(e.target.value)}
+                    placeholder="nama@sekolah.sch.id"
+                    className="w-full rounded-xl border border-slate-200 bg-white pl-10 pr-3.5 py-2.5 text-sm focus:border-indigo-500 focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                  Password
+                </label>
+                <PasswordInput
+                  required
+                  leftIcon={Lock}
+                  value={loginPassword}
+                  onChange={(e) => setLoginPassword(e.target.value)}
+                  placeholder="••••••••"
+                />
+              </div>
+
+              <button
+                type="submit"
+                disabled={loggingIn}
+                className="w-full mt-2 flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:opacity-95 disabled:opacity-60 transition"
+                style={{ backgroundColor: themeColor }}
+              >
+                {loggingIn ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    Memverifikasi...
+                  </>
+                ) : (
+                  <>
+                    Masuk
+                    <ArrowRight className="w-4 h-4" />
+                  </>
+                )}
+              </button>
+            </form>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // Jika Role adalah PARENT, arahkan ke tampilan Parent Portal
+  if (normalizedRole === 'PARENT') {
+    return (
+      <ParentPortalPage
+        embeddedProject={project}
+        embeddedSession={schoolSession}
+        onEmbeddedLogout={handleSchoolLogout}
+      />
+    );
+  }
+
+  if (loadingData) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-slate-50">
+        <div className="flex flex-col items-center gap-3">
+          <Loader2 className="w-7 h-7 animate-spin text-indigo-600" />
+          <p className="text-sm text-slate-500">Menyiapkan ruang kerja...</p>
+        </div>
+      </div>
+    );
+  }
+
+  // Tampilan Portal Sekolah (Role ADMIN & GURU)
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col">
-      {/* Top Navigation Bar */}
       <header className="sticky top-0 z-30 bg-white border-b border-slate-200 print:hidden">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
@@ -222,23 +471,22 @@ export default function SchoolPortalPage() {
                 </h1>
                 <span
                   className={`hidden sm:inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-bold tracking-wider uppercase ${
-                    role === 'ADMIN'
+                    normalizedRole === 'ADMIN'
                       ? 'bg-indigo-50 text-indigo-700 border border-indigo-200'
                       : 'bg-emerald-50 text-emerald-700 border border-emerald-200'
                   }`}
                 >
                   <Shield className="w-3 h-3" />
-                  {role === 'ADMIN' ? t('roleAdmin') : t('roleTutor')}
+                  {normalizedRole === 'ADMIN' ? t('roleAdmin') : t('roleTutor')}
                 </span>
               </div>
-              <p className="text-[11px] text-slate-400 font-mono">
-                /s/{project.slug}
+              <p className="text-[11px] text-slate-400 truncate">
+                {schoolSession.full_name} ({schoolSession.email})
               </p>
             </div>
           </div>
 
           <div className="flex items-center gap-2 sm:gap-2.5">
-            {/* Dynamic Class View Dropdown dari tabel classes */}
             <select
               value={selectedClass}
               onChange={(e) => setSelectedClass(e.target.value)}
@@ -254,7 +502,6 @@ export default function SchoolPortalPage() {
               ))}
             </select>
 
-            {/* Toggle Bahasa ID / EN */}
             <button
               type="button"
               onClick={toggleLanguage}
@@ -265,36 +512,9 @@ export default function SchoolPortalPage() {
               {lang}
             </button>
 
-            {/* Role Switcher untuk Demo Admin / Guru */}
-            <div className="hidden sm:inline-flex rounded-xl bg-slate-100 p-1">
-              <button
-                type="button"
-                onClick={() => setRole('ADMIN')}
-                className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition ${
-                  role === 'ADMIN'
-                    ? 'bg-white text-slate-900 shadow-xs'
-                    : 'text-slate-500'
-                }`}
-              >
-                {t('adminBtn')}
-              </button>
-              <button
-                type="button"
-                onClick={() => setRole('GURU')}
-                className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition ${
-                  role === 'GURU'
-                    ? 'bg-white text-slate-900 shadow-xs'
-                    : 'text-slate-500'
-                }`}
-              >
-                {t('guruBtn')}
-              </button>
-            </div>
-
-            {/* Tombol Keluar (Logout) Global — Selalu Tampil di Semua Tab */}
             <button
               type="button"
-              onClick={handleGlobalLogout}
+              onClick={handleSchoolLogout}
               className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-100 transition shrink-0"
             >
               <LogOut className="w-3.5 h-3.5" />
@@ -303,7 +523,6 @@ export default function SchoolPortalPage() {
           </div>
         </div>
 
-        {/* Sub-Navigation Tabs */}
         <div className="max-w-7xl mx-auto px-4 sm:px-6 border-t border-slate-100 overflow-x-auto">
           <nav className="flex items-center gap-1 py-2">
             {subNavTabs.map((tab) => {
@@ -330,35 +549,28 @@ export default function SchoolPortalPage() {
         </div>
       </header>
 
-      {/* Main Content */}
       <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-7">
         {subNavTabs.length === 0 && (
           <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-12 text-center">
             <p className="text-sm text-slate-600">
               Belum ada modul Portal Sekolah yang diaktifkan pada project ini.
             </p>
-            <Link
-              to={`/builder/edit/${project.id}`}
-              className="mt-4 inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold text-white"
-              style={{ backgroundColor: themeColor }}
-            >
-              Aktifkan Modul di Builder
-            </Link>
           </div>
         )}
 
-        {activeTab === 'dashboard' && subNavTabs.some((t) => t.key === 'dashboard') && (
-          <PortalDashboardTab
-            role={role}
-            schoolName={project.school_name}
-            themeColor={themeColor}
-            students={students}
-            observations={observations}
-            selectedClass={selectedClass}
-            onNavigateTab={setActiveTab}
-            onQuickLogStudent={handleQuickLogStudent}
-          />
-        )}
+        {activeTab === 'dashboard' &&
+          subNavTabs.some((t) => t.key === 'dashboard') && (
+            <PortalDashboardTab
+              role={normalizedRole}
+              schoolName={project.school_name}
+              themeColor={themeColor}
+              students={students}
+              observations={observations}
+              selectedClass={selectedClass}
+              onNavigateTab={setActiveTab}
+              onQuickLogStudent={handleQuickLogStudent}
+            />
+          )}
 
         {activeTab === 'curriculum' && (
           <PortalCurriculumTab
@@ -424,15 +636,30 @@ export default function SchoolPortalPage() {
 
         {activeTab === 'journal' && (
           <PortalLearningJournalTab
+            projectId={project.id}
             schoolName={project.school_name}
             logoUrl={project.logo_url}
             themeColor={themeColor}
             students={students}
             observations={observations}
+            journals={journals}
+            onJournalSaved={(savedJ) => {
+              setJournals((prev) => {
+                const exists = prev.some(
+                  (j) => j.student_id === savedJ.student_id
+                );
+                if (exists) {
+                  return prev.map((j) =>
+                    j.student_id === savedJ.student_id ? savedJ : j
+                  );
+                }
+                return [...prev, savedJ];
+              });
+            }}
           />
         )}
 
-        {activeTab === 'accounts' && role === 'ADMIN' && (
+        {activeTab === 'accounts' && normalizedRole === 'ADMIN' && (
           <PortalManageAccountsTab
             projectId={project.id}
             themeColor={themeColor}

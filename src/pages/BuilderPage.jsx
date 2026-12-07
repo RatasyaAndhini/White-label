@@ -9,10 +9,11 @@ import {
   Loader2,
   Palette,
   Rocket,
+  ShieldCheck,
   Sparkles,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
-import { supabase } from '../lib/supabase';
+import { supabase, supabaseAuthCreator } from '../lib/supabase';
 import {
   DEFAULT_ENABLED_FEATURES,
   FEATURE_MODULES,
@@ -22,6 +23,7 @@ import { seedInitialProjectData } from '../utils/seedDummyData';
 import { generateSlug } from '../utils/slug';
 import FeatureIcon from '../components/FeatureIcon';
 import SchoolLogo from '../components/SchoolLogo';
+import PasswordInput from '../components/PasswordInput';
 import BuilderLivePreview from '../components/BuilderLivePreview';
 
 export default function BuilderPage() {
@@ -40,6 +42,13 @@ export default function BuilderPage() {
   const [enabledFeatures, setEnabledFeatures] = useState(
     DEFAULT_ENABLED_FEATURES
   );
+
+  // Akun Admin Awal Sekolah
+  const [adminEmail, setAdminEmail] = useState('');
+  const [adminPassword, setAdminPassword] = useState('');
+  const [existingAdmins, setExistingAdmins] = useState([]);
+  const [creatingFallbackAdmin, setCreatingFallbackAdmin] = useState(false);
+  const [adminSuccessMsg, setAdminSuccessMsg] = useState('');
 
   const [loadingProject, setLoadingProject] = useState(isEditMode);
   const [saving, setSaving] = useState(false);
@@ -75,6 +84,16 @@ export default function BuilderPage() {
         ...DEFAULT_ENABLED_FEATURES,
         ...(data.enabled_features || {}),
       });
+
+      const { data: adminRows } = await supabase
+        .from('school_accounts')
+        .select('*')
+        .eq('project_id', id)
+        .eq('role', 'ADMIN');
+      if (mounted) {
+        setExistingAdmins(adminRows || []);
+      }
+
       setLoadingProject(false);
     };
 
@@ -154,6 +173,61 @@ export default function BuilderPage() {
     return publicUrlData?.publicUrl || '';
   };
 
+  const handleCreateAdminAccount = async (targetProjectId, targetSchoolName) => {
+    const cleanEmail = adminEmail.trim();
+    if (!cleanEmail || adminPassword.length < 6) {
+      throw new Error('Email Admin dan Password Admin (minimal 6 karakter) wajib diisi.');
+    }
+
+    const { data: authData } = await supabaseAuthCreator.auth.signUp({
+      email: cleanEmail,
+      password: adminPassword,
+      options: {
+        data: {
+          full_name: `Admin ${targetSchoolName}`,
+          school_role: 'ADMIN',
+          project_id: targetProjectId,
+        },
+      },
+    });
+
+    const { data: insertedAdmin, error: accErr } = await supabase
+      .from('school_accounts')
+      .insert({
+        project_id: targetProjectId,
+        auth_user_id: authData?.user?.id || null,
+        full_name: `Admin ${targetSchoolName}`,
+        email: cleanEmail,
+        password: adminPassword,
+        role: 'ADMIN',
+      })
+      .select()
+      .single();
+
+    if (accErr) throw accErr;
+    return insertedAdmin;
+  };
+
+  const handleFallbackCreateAdmin = async () => {
+    setError('');
+    setAdminSuccessMsg('');
+    setCreatingFallbackAdmin(true);
+    try {
+      const created = await handleCreateAdminAccount(
+        id,
+        schoolName.trim() || 'Sekolah'
+      );
+      setExistingAdmins((prev) => [...prev, created]);
+      setAdminEmail('');
+      setAdminPassword('');
+      setAdminSuccessMsg('Akun Admin awal berhasil dibuat!');
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setCreatingFallbackAdmin(false);
+    }
+  };
+
   const handleSaveAndPublish = async () => {
     setError('');
     if (!schoolName.trim()) {
@@ -164,6 +238,14 @@ export default function BuilderPage() {
     const cleanSlug = generateSlug(slug || schoolName);
     if (!cleanSlug) {
       setError('Slug URL sekolah wajib diisi dengan huruf atau angka.');
+      return;
+    }
+
+    if (!isEditMode && (!adminEmail.trim() || adminPassword.length < 6)) {
+      setError(
+        'Email Admin Sekolah dan Password Admin Sekolah (minimal 6 karakter) wajib diisi untuk login pertama kali ke /s/' +
+          cleanSlug
+      );
       return;
     }
 
@@ -216,7 +298,10 @@ export default function BuilderPage() {
           throw insertError;
         }
 
-        await seedInitialProjectData(created.id);
+        await Promise.all([
+          seedInitialProjectData(created.id),
+          handleCreateAdminAccount(created.id, schoolName.trim()),
+        ]);
         navigate(`/s/${created.slug}`);
       }
     } catch (err) {
@@ -343,7 +428,8 @@ export default function BuilderPage() {
                   />
                 </div>
                 <p className="mt-1.5 text-[11px] text-slate-500">
-                  Portal Sekolah: <code className="text-indigo-600">/s/{slug || 'slug-sekolah'}</code> • Parent Portal: <code className="text-emerald-600">/p/{slug || 'slug-sekolah'}</code>
+                  URL Resmi Portal Sekolah (Admin, Guru &amp; Orang Tua):{' '}
+                  <code className="text-indigo-600">/s/{slug || 'slug-sekolah'}</code>
                 </p>
               </div>
 
@@ -422,11 +508,102 @@ export default function BuilderPage() {
               </div>
             </section>
 
-            {/* Section 2: Checklist Modul Fitur */}
+            {/* Section 2: Akun Admin Awal Sekolah */}
+            <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs space-y-4">
+              <div className="flex items-center gap-2 border-b border-slate-100 pb-3">
+                <ShieldCheck className="w-4 h-4 text-emerald-600" />
+                <h2 className="text-sm font-bold text-slate-900">
+                  2. Akun Admin Awal Sekolah (Login /s/{slug || 'slug'})
+                </h2>
+              </div>
+
+              {adminSuccessMsg && (
+                <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-800">
+                  {adminSuccessMsg}
+                </div>
+              )}
+
+              {isEditMode && existingAdmins.length > 0 ? (
+                <div className="space-y-2.5">
+                  <p className="text-xs text-slate-500">
+                    Akun Admin terdaftar untuk login ke portal sekolah ini:
+                  </p>
+                  {existingAdmins.map((adm) => (
+                    <div
+                      key={adm.id}
+                      className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs space-y-1"
+                    >
+                      <p className="font-bold text-slate-900">{adm.full_name}</p>
+                      <p className="text-slate-600">
+                        Email: <span className="font-mono font-semibold">{adm.email}</span>
+                      </p>
+                      {adm.password && (
+                        <p className="text-slate-600">
+                          Password: <span className="font-mono font-semibold">{adm.password}</span>
+                        </p>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  <p className="text-xs text-slate-500">
+                    {isEditMode
+                      ? 'Project ini belum memiliki akun Admin di school_accounts. Buat akun Admin awal agar bisa login ke /s/' +
+                        (slug || 'slug') +
+                        '.'
+                      : 'Digunakan untuk login pertama kali ke portal sekolah (/s/' +
+                        (slug || 'slug') +
+                        ').'}
+                  </p>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Email Admin Sekolah
+                    </label>
+                    <input
+                      type="email"
+                      value={adminEmail}
+                      onChange={(e) => setAdminEmail(e.target.value)}
+                      placeholder="admin@sekolah.sch.id"
+                      className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Password Admin Sekolah
+                    </label>
+                    <PasswordInput
+                      minLength={6}
+                      value={adminPassword}
+                      onChange={(e) => setAdminPassword(e.target.value)}
+                      placeholder="Minimal 6 karakter"
+                    />
+                  </div>
+
+                  {isEditMode && (
+                    <button
+                      type="button"
+                      disabled={creatingFallbackAdmin}
+                      onClick={handleFallbackCreateAdmin}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-60"
+                    >
+                      {creatingFallbackAdmin && (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      )}
+                      Buat Akun Admin Awal
+                    </button>
+                  )}
+                </div>
+              )}
+            </section>
+
+            {/* Section 3: Checklist Modul Fitur */}
             <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs space-y-3.5">
               <div className="flex items-center justify-between border-b border-slate-100 pb-3">
                 <h2 className="text-sm font-bold text-slate-900">
-                  2. Checklist Modul Fitur
+                  3. Checklist Modul Fitur
                 </h2>
                 <span className="text-xs font-medium text-indigo-600">
                   {Object.values(enabledFeatures).filter(Boolean).length} dipilih

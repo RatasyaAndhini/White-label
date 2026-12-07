@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { supabase, supabaseAuthCreator } from '../../lib/supabase';
 import { useLanguage } from '../../context/LanguageContext';
+import PasswordInput from '../PasswordInput';
 
 export default function PortalManageAccountsTab({
   projectId,
@@ -151,6 +152,7 @@ export default function PortalManageAccountsTab({
       auth_user_id: authData?.user?.id || null,
       full_name: fullName.trim(),
       email: email.trim(),
+      password,
       role,
       assigned_class_id: role === 'ADMIN' ? null : assignedClassId || null,
       assigned_class_name: assignedClassName,
@@ -370,14 +372,12 @@ export default function PortalManageAccountsTab({
                 <label className="block text-xs font-semibold text-slate-700 mb-1">
                   {t('passwordLabel')}
                 </label>
-                <input
-                  type="password"
+                <PasswordInput
                   required
                   minLength={6}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="Minimal 6 karakter"
-                  className="w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm"
                 />
               </div>
             )}

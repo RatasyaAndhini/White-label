@@ -1,4 +1,10 @@
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import {
+  BrowserRouter,
+  Navigate,
+  Route,
+  Routes,
+  useParams,
+} from 'react-router-dom';
 import { AuthProvider } from './context/AuthContext';
 import { LanguageProvider } from './context/LanguageContext';
 import ProtectedRoute from './components/ProtectedRoute';
@@ -8,8 +14,12 @@ import DashboardPage from './pages/DashboardPage';
 import BuilderPage from './pages/BuilderPage';
 import SchoolWorkspacePage from './pages/SchoolWorkspacePage';
 import SchoolPortalPage from './pages/SchoolPortalPage';
-import ParentLoginPage from './pages/ParentLoginPage';
 import ParentPortalPage from './pages/ParentPortalPage';
+
+function RedirectLegacyParentRoute() {
+  const { slug } = useParams();
+  return <Navigate to={`/s/${slug}`} replace />;
+}
 
 export default function App() {
   return (
@@ -53,12 +63,15 @@ export default function App() {
               }
             />
 
-            {/* Portal Sekolah (Admin & Guru) */}
+            {/* Satu Pintu Masuk Resmi Portal Sekolah (Admin, Guru, & Orang Tua) */}
             <Route path="/s/:slug" element={<SchoolPortalPage />} />
 
-            {/* Portal Orang Tua (Wajib Login Khusus Orang Tua) */}
-            <Route path="/p/:slug/login" element={<ParentLoginPage />} />
-            <Route path="/p/:slug" element={<ParentPortalPage />} />
+            {/* Redirect rute lama /p/:slug ke /s/:slug */}
+            <Route path="/p/:slug" element={<RedirectLegacyParentRoute />} />
+            <Route
+              path="/p/:slug/login"
+              element={<RedirectLegacyParentRoute />}
+            />
             <Route
               path="/school/:projectId/parent-portal"
               element={<ParentPortalPage />}

@@ -4,6 +4,7 @@ import { AlertCircle, ArrowRight, Loader2, Lock, Mail, Users } from 'lucide-reac
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../context/AuthContext';
 import SchoolLogo from '../components/SchoolLogo';
+import PasswordInput from '../components/PasswordInput';
 
 export default function ParentLoginPage() {
   const { slug } = useParams();
@@ -168,17 +169,13 @@ export default function ParentLoginPage() {
               <label className="block text-xs font-semibold text-slate-700 mb-1.5">
                 Password
               </label>
-              <div className="relative">
-                <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-                <input
-                  type="password"
-                  required
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="••••••••"
-                  className="w-full rounded-xl border border-slate-200 bg-white pl-10 pr-3.5 py-2.5 text-sm focus:border-indigo-500 focus:outline-none"
-                />
-              </div>
+              <PasswordInput
+                required
+                leftIcon={Lock}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="••••••••"
+              />
             </div>
 
             <button

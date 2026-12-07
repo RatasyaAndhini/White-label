@@ -70,8 +70,7 @@ export default function BuilderLivePreview({
     typeof window !== 'undefined'
       ? window.location.origin
       : 'http://localhost:5173';
-  const addressUrl =
-    portalMode === 'school' ? `${origin}/s/${slug}` : `${origin}/p/${slug}`;
+  const addressUrl = `${origin}/s/${slug}`;
 
   const parentPortalEnabled = Boolean(enabledFeatures?.parent_portal);
 
@@ -97,7 +96,7 @@ export default function BuilderLivePreview({
                 : 'text-slate-600 hover:text-slate-900'
             }`}
           >
-            Preview Portal Sekolah (/s/:slug)
+            Preview Admin &amp; Guru
           </button>
           <button
             type="button"
@@ -108,7 +107,7 @@ export default function BuilderLivePreview({
                 : 'text-slate-600 hover:text-slate-900'
             }`}
           >
-            Preview Parent Portal (/p/:slug)
+            Preview Orang Tua
           </button>
         </div>
       </div>
