@@ -2,21 +2,27 @@ import { useEffect, useMemo, useState } from 'react';
 import {
   Award,
   CheckCircle2,
+  ClipboardCheck,
+  Clock,
   Download,
   ExternalLink,
   FolderOpen,
   Globe,
+  Home,
   Link2,
+  MessageSquare,
   Shield,
   Sparkles,
   Sprout,
   Trees,
+  UserCheck,
+  Users,
 } from 'lucide-react';
 import { FEATURE_MODULES } from '../constants/features';
 import FeatureIcon from './FeatureIcon';
 import SchoolLogo from './SchoolLogo';
 
-const SCHOOL_MODULE_KEYS = new Set([
+const ADMIN_MODULE_KEYS = new Set([
   'dashboard',
   'curriculum',
   'lesson_planner',
@@ -25,37 +31,47 @@ const SCHOOL_MODULE_KEYS = new Set([
   'manage_accounts',
 ]);
 
+const TUTOR_MODULE_KEYS = new Set([
+  'dashboard',
+  'curriculum',
+  'lesson_planner',
+  'observation_checklist',
+  'learning_journal',
+]);
+
 export default function BuilderLivePreview({
   schoolName,
   slug: customSlug,
+  adminEmail,
   themeColor,
   logoUrl,
   enabledFeatures,
 }) {
-  const [portalMode, setPortalMode] = useState('school'); // 'school' | 'parent'
+  const [rolePreview, setRolePreview] = useState('admin'); // 'admin' | 'tutor' | 'parent'
   const [parentTab, setParentTab] = useState('portfolio'); // 'portfolio' | 'journal'
 
-  const activeSchoolModules = useMemo(
-    () =>
-      FEATURE_MODULES.filter(
-        (mod) => SCHOOL_MODULE_KEYS.has(mod.key) && enabledFeatures?.[mod.key]
-      ),
-    [enabledFeatures]
-  );
+  const activeModulesForRole = useMemo(() => {
+    const allowedKeys =
+      rolePreview === 'admin' ? ADMIN_MODULE_KEYS : TUTOR_MODULE_KEYS;
+    return FEATURE_MODULES.filter(
+      (mod) => allowedKeys.has(mod.key) && enabledFeatures?.[mod.key]
+    );
+  }, [enabledFeatures, rolePreview]);
 
   const [schoolTab, setSchoolTab] = useState(
-    activeSchoolModules[0]?.key || 'empty'
+    activeModulesForRole[0]?.key || 'empty'
   );
 
   useEffect(() => {
-    if (activeSchoolModules.length === 0) {
+    if (rolePreview === 'parent') return;
+    if (activeModulesForRole.length === 0) {
       setSchoolTab('empty');
       return;
     }
-    if (!activeSchoolModules.some((m) => m.key === schoolTab)) {
-      setSchoolTab(activeSchoolModules[0].key);
+    if (!activeModulesForRole.some((m) => m.key === schoolTab)) {
+      setSchoolTab(activeModulesForRole[0].key);
     }
-  }, [activeSchoolModules, schoolTab]);
+  }, [activeModulesForRole, schoolTab, rolePreview]);
 
   const displayName = schoolName?.trim() || 'Citra Alam';
   const slug =
@@ -71,13 +87,13 @@ export default function BuilderLivePreview({
       ? window.location.origin
       : 'http://localhost:5173';
   const addressUrl = `${origin}/s/${slug}`;
-
   const parentPortalEnabled = Boolean(enabledFeatures?.parent_portal);
+  const displayAdminEmail = adminEmail?.trim() || `admin@${slug}.sch.id`;
 
   return (
-    <div className="flex flex-col h-full">
-      {/* Top Switcher Bar */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 mb-3">
+    <div className="flex flex-col h-full min-h-0">
+      {/* Top Switcher Bar: 3 Tab Role Terpisah */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 mb-3 shrink-0">
         <div className="flex items-center gap-2">
           <span className="inline-flex h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
           <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
@@ -85,35 +101,30 @@ export default function BuilderLivePreview({
           </span>
         </div>
 
-        {/* Dual Portal Switcher */}
         <div className="inline-flex rounded-xl bg-slate-200/80 p-1 self-start sm:self-auto">
-          <button
-            type="button"
-            onClick={() => setPortalMode('school')}
-            className={`px-3 py-1.5 rounded-lg text-[11px] font-semibold transition ${
-              portalMode === 'school'
-                ? 'bg-white text-slate-900 shadow-xs'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            Preview Admin &amp; Guru
-          </button>
-          <button
-            type="button"
-            onClick={() => setPortalMode('parent')}
-            className={`px-3 py-1.5 rounded-lg text-[11px] font-semibold transition ${
-              portalMode === 'parent'
-                ? 'bg-white text-slate-900 shadow-xs'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            Preview Orang Tua
-          </button>
+          {[
+            { key: 'admin', label: 'Preview Admin' },
+            { key: 'tutor', label: 'Preview Guru' },
+            { key: 'parent', label: 'Preview Orang Tua' },
+          ].map((tab) => (
+            <button
+              key={tab.key}
+              type="button"
+              onClick={() => setRolePreview(tab.key)}
+              className={`px-3 py-1.5 rounded-lg text-[11px] font-semibold transition ${
+                rolePreview === tab.key
+                  ? 'bg-white text-slate-900 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
         </div>
       </div>
 
-      {/* Browser Mockup Frame */}
-      <div className="flex-1 rounded-2xl border border-slate-200 bg-slate-50 shadow-lg overflow-hidden flex flex-col min-h-[580px]">
+      {/* Browser Mockup Frame (Scrollable Independen) */}
+      <div className="flex-1 min-h-0 rounded-2xl border border-slate-200 bg-slate-50 shadow-lg overflow-hidden flex flex-col">
         {/* Browser Chrome */}
         <div className="bg-slate-100 border-b border-slate-200 px-4 py-2.5 flex items-center gap-3 shrink-0">
           <div className="flex items-center gap-1.5">
@@ -129,9 +140,9 @@ export default function BuilderLivePreview({
         </div>
 
         {/* ============================================================
-            MODE 1: PREVIEW PORTAL SEKOLAH (/s/:slug)
+            MODE 1 & 2: PREVIEW ADMIN & PREVIEW GURU (/s/:slug)
            ============================================================ */}
-        {portalMode === 'school' ? (
+        {rolePreview !== 'parent' ? (
           <div className="flex-1 flex flex-col min-h-0">
             {/* Top Navigation Bar */}
             <div className="bg-white border-b border-slate-200 shrink-0">
@@ -146,36 +157,39 @@ export default function BuilderLivePreview({
                   <span className="text-xs font-bold text-slate-900 truncate">
                     {displayName}
                   </span>
-                  <span className="hidden sm:inline-flex items-center gap-1 rounded-full bg-indigo-50 border border-indigo-200 px-2 py-0.5 text-[9px] font-bold text-indigo-700 uppercase">
+                  <span
+                    className={`hidden sm:inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[9px] font-bold uppercase ${
+                      rolePreview === 'admin'
+                        ? 'bg-indigo-50 border border-indigo-200 text-indigo-700'
+                        : 'bg-emerald-50 border border-emerald-200 text-emerald-700'
+                    }`}
+                  >
                     <Shield className="w-2.5 h-2.5" />
-                    ADMINISTRATOR
+                    {rolePreview === 'admin' ? 'ADMINISTRATOR' : 'TUTOR / GURU'}
                   </span>
                 </div>
 
                 <div className="flex items-center gap-1.5 shrink-0">
                   <span className="hidden sm:inline-block rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-[10px] font-semibold text-slate-600">
-                    {displayName} - Yellow
+                    {displayName} - Explorer A
                   </span>
                   <span className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-[10px] font-bold text-slate-600">
                     ID
                   </span>
-                  <div className="inline-flex rounded-lg bg-slate-100 p-0.5 text-[9px] font-bold">
-                    <span className="rounded-md bg-white px-1.5 py-0.5 text-slate-900 shadow-xs">
-                      Admin
-                    </span>
-                    <span className="px-1.5 py-0.5 text-slate-500">Guru</span>
-                  </div>
+                  <span className="rounded-lg border border-rose-200 bg-rose-50 px-2 py-1 text-[10px] font-semibold text-rose-700">
+                    Keluar
+                  </span>
                 </div>
               </div>
 
               {/* Sub-Navigation Tabs */}
               <div className="px-4 border-t border-slate-100 py-1.5 flex items-center gap-1 overflow-x-auto">
-                {activeSchoolModules.length === 0 ? (
+                {activeModulesForRole.length === 0 ? (
                   <span className="text-[11px] text-slate-400 italic py-1">
                     Centang minimal 1 modul Portal Sekolah di panel kiri...
                   </span>
                 ) : (
-                  activeSchoolModules.map((mod) => {
+                  activeModulesForRole.map((mod) => {
                     const isActive = schoolTab === mod.key;
                     return (
                       <button
@@ -203,16 +217,16 @@ export default function BuilderLivePreview({
               </div>
             </div>
 
-            {/* Content Area */}
-            <div className="flex-1 p-4 overflow-y-auto space-y-4">
-              {activeSchoolModules.length === 0 ? (
+            {/* Scrollable Content Area */}
+            <div className="flex-1 min-h-0 overflow-y-auto p-4 space-y-4">
+              {activeModulesForRole.length === 0 ? (
                 <div className="rounded-xl border border-dashed border-slate-300 bg-white p-10 text-center text-xs text-slate-500">
                   Tidak ada modul aktif. Centang modul di panel kiri untuk melihat pratinjau.
                 </div>
               ) : (
                 <>
                   {schoolTab === 'dashboard' && (
-                    <div className="space-y-3.5">
+                    <div className="space-y-4">
                       <div
                         className="rounded-xl p-4 text-white"
                         style={{
@@ -220,16 +234,20 @@ export default function BuilderLivePreview({
                         }}
                       >
                         <p className="text-[10px] font-semibold uppercase tracking-wider opacity-80">
-                          {displayName} STEM Workspace
+                          {rolePreview === 'admin'
+                            ? `${displayName} Admin Overview`
+                            : `${displayName} Teacher Workspace`}
                         </p>
                         <h4 className="text-sm font-bold mt-0.5">
-                          Good morning, {displayName} Admin!
+                          {rolePreview === 'admin'
+                            ? `Selamat pagi, ${displayName} Admin!`
+                            : 'Selamat pagi, Kak Dinda (Tutor)!'}
                         </h4>
                         <div className="mt-2.5 flex flex-wrap gap-1.5">
                           {[
-                            '+ Schedule Today',
-                            '+ Log Observation',
-                            'Open Planner',
+                            '+ Jadwal Hari Ini',
+                            '+ Catat Observasi',
+                            'Buka Planner',
                             'Learning Journal',
                           ].map((btn, i) => (
                             <span
@@ -248,10 +266,10 @@ export default function BuilderLivePreview({
 
                       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                         {[
-                          { label: 'Children in Class', val: '18' },
-                          { label: 'Weekly Lessons', val: '12' },
-                          { label: 'Observations Logged', val: '14' },
-                          { label: 'Needs Observation', val: '4' },
+                          { label: 'Siswa di Kelas', val: '18' },
+                          { label: 'Sesi Mingguan', val: '12' },
+                          { label: 'Observasi Tercatat', val: '14' },
+                          { label: 'Perlu Observasi', val: '4' },
                         ].map((st) => (
                           <div
                             key={st.label}
@@ -267,76 +285,167 @@ export default function BuilderLivePreview({
                         ))}
                       </div>
 
+                      {/* Jadwal Mengajar & Daftar Siswa Siap Observasi */}
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                        <div className="rounded-xl border border-slate-200 bg-white p-3 space-y-2">
-                          <p className="text-[11px] font-bold text-slate-800">
-                            Today&apos;s Exploration Schedule
+                        <div className="rounded-xl border border-slate-200 bg-white p-3.5 space-y-2.5">
+                          <p className="text-[11px] font-bold text-slate-800 flex items-center gap-1.5">
+                            <Clock className="w-3.5 h-3.5 text-indigo-600" />
+                            Jadwal Mengajar Hari Ini
                           </p>
-                          <div className="rounded-lg bg-slate-50 p-2 border border-slate-100">
-                            <span
-                              className="inline-block rounded px-1.5 py-0.5 text-[9px] font-semibold text-white"
-                              style={{ backgroundColor: themeColor }}
+                          {[
+                            {
+                              cls: 'Explorer A',
+                              time: '08:30 - 09:45',
+                              title: 'Misi 4: Simple Machines & Gear Ratios',
+                            },
+                            {
+                              cls: 'Explorer B',
+                              time: '10:15 - 11:30',
+                              title: 'Misi 5: Smart Sensor Challenge',
+                            },
+                          ].map((sch) => (
+                            <div
+                              key={sch.title}
+                              className="rounded-lg bg-slate-50 p-2.5 border border-slate-100"
                             >
-                              Explorer A
-                            </span>
-                            <p className="text-[11px] font-semibold text-slate-800 mt-1">
-                              Misi 4: Simple Machines &amp; Gear Ratios
-                            </p>
-                          </div>
-                        </div>
-
-                        <div className="rounded-xl border border-slate-200 bg-white p-3 space-y-2">
-                          <p className="text-[11px] font-bold text-slate-800">
-                            Needs Observation
-                          </p>
-                          <div className="rounded-lg border border-slate-200 p-2 flex items-center justify-between">
-                            <div>
-                              <p className="text-[11px] font-semibold text-slate-800">
-                                Danish Faizul Haq
-                              </p>
-                              <p className="text-[10px] text-slate-400">
-                                Explorer B
+                              <div className="flex items-center justify-between">
+                                <span
+                                  className="rounded px-1.5 py-0.5 text-[9px] font-semibold text-white"
+                                  style={{ backgroundColor: themeColor }}
+                                >
+                                  {sch.cls}
+                                </span>
+                                <span className="text-[10px] text-slate-400">
+                                  {sch.time}
+                                </span>
+                              </div>
+                              <p className="text-[11px] font-semibold text-slate-800 mt-1">
+                                {sch.title}
                               </p>
                             </div>
-                            <span
-                              className="rounded-md px-2 py-1 text-[10px] font-semibold text-white"
-                              style={{ backgroundColor: themeColor }}
+                          ))}
+                        </div>
+
+                        <div className="rounded-xl border border-slate-200 bg-white p-3.5 space-y-2.5">
+                          <p className="text-[11px] font-bold text-slate-800 flex items-center gap-1.5">
+                            <ClipboardCheck className="w-3.5 h-3.5 text-amber-600" />
+                            Siswa Siap Diobservasi
+                          </p>
+                          {[
+                            { name: 'Danish Faizul Haq', cls: 'Explorer B' },
+                            { name: 'Elena Saffira Putri', cls: 'Pioneer C' },
+                          ].map((stu) => (
+                            <div
+                              key={stu.name}
+                              className="rounded-lg border border-slate-200 p-2.5 flex items-center justify-between"
                             >
-                              + Log
-                            </span>
-                          </div>
+                              <div>
+                                <p className="text-[11px] font-semibold text-slate-800">
+                                  {stu.name}
+                                </p>
+                                <p className="text-[10px] text-slate-400">
+                                  {stu.cls}
+                                </p>
+                              </div>
+                              <span
+                                className="rounded-md px-2 py-1 text-[10px] font-semibold text-white"
+                                style={{ backgroundColor: themeColor }}
+                              >
+                                + Catat
+                              </span>
+                            </div>
+                          ))}
                         </div>
                       </div>
+
+                      {/* Khusus Preview Admin: Ringkasan Daftar Akun (Admin, Guru, Orang Tua) */}
+                      {rolePreview === 'admin' && (
+                        <div className="rounded-xl border border-slate-200 bg-white p-3.5 space-y-2.5">
+                          <div className="flex items-center justify-between">
+                            <p className="text-[11px] font-bold text-slate-800 flex items-center gap-1.5">
+                              <Users className="w-3.5 h-3.5 text-indigo-600" />
+                              Ringkasan Akun Terdaftar (Manage Accounts)
+                            </p>
+                            <span className="text-[10px] font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full">
+                              3 Role Aktif
+                            </span>
+                          </div>
+                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                            {[
+                              {
+                                role: 'ADMIN',
+                                name: `Admin ${displayName}`,
+                                email: displayAdminEmail,
+                              },
+                              {
+                                role: 'TUTOR',
+                                name: 'Kak Dinda Permata',
+                                email: `dinda@${slug}.sch.id`,
+                              },
+                              {
+                                role: 'PARENT',
+                                name: 'Bapak Hendra (Wali Alya)',
+                                email: 'hendra.ortu@gmail.com',
+                              },
+                            ].map((acc) => (
+                              <div
+                                key={acc.email}
+                                className="rounded-lg border border-slate-200 bg-slate-50 p-2.5"
+                              >
+                                <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-white border border-slate-200 text-slate-700">
+                                  {acc.role}
+                                </span>
+                                <p className="text-[11px] font-bold text-slate-900 mt-1 truncate">
+                                  {acc.name}
+                                </p>
+                                <p className="text-[10px] text-slate-500 truncate">
+                                  {acc.email}
+                                </p>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      )}
                     </div>
                   )}
 
                   {schoolTab === 'curriculum' && (
                     <div className="space-y-3">
-                      <div className="flex flex-wrap gap-1.5">
-                        {[
-                          { label: 'Level 0 - Green', color: '#10b981' },
-                          { label: 'Level 1 - Yellow', color: '#eab308' },
-                          { label: 'Level 2 - Red', color: '#ef4444' },
-                          { label: 'Level 3 - Blue', color: '#3b82f6' },
-                        ].map((lvl) => (
-                          <span
-                            key={lvl.label}
-                            className="rounded-full px-2.5 py-1 text-[10px] font-semibold text-white"
-                            style={{ backgroundColor: lvl.color }}
-                          >
-                            {lvl.label}
-                          </span>
-                        ))}
+                      <div className="rounded-xl border border-slate-200 bg-white p-3.5 space-y-2">
+                        <p className="text-[11px] font-bold text-slate-900">
+                          Daftar Kelas Aktif (Sinkron ke Dropdown Header)
+                        </p>
+                        <div className="flex flex-wrap gap-1.5">
+                          {['Explorer A', 'Explorer B', 'Pioneer C'].map(
+                            (cls) => (
+                              <span
+                                key={cls}
+                                className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-[10px] font-semibold text-slate-700"
+                              >
+                                {cls}
+                              </span>
+                            )
+                          )}
+                        </div>
                       </div>
+
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                         {[
                           {
-                            m: 'Misi 3 • Odd',
+                            m: 'Misi 3 • Ganjil',
                             t: 'Simple Machines: Levers & Gear Ratios',
                           },
                           {
-                            m: 'Misi 4 • Even',
+                            m: 'Misi 4 • Genap',
                             t: 'Energy Transfer & Wind-Powered Cart',
+                          },
+                          {
+                            m: 'Misi 5 • Ganjil',
+                            t: 'Smart Sensor & Logic Sequencing',
+                          },
+                          {
+                            m: 'Misi 6 • Genap',
+                            t: 'Eco-City Prototype & Pitch',
                           },
                         ].map((u) => (
                           <div
@@ -365,13 +474,13 @@ export default function BuilderLivePreview({
                     <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-3">
                       <div className="flex items-center justify-between">
                         <span className="text-xs font-bold text-slate-900">
-                          Kalender Lesson Planner (Month View)
+                          Kalender Lesson Planner (Day / Week / Month / Year)
                         </span>
                         <span
                           className="rounded-lg px-2 py-1 text-[10px] font-semibold text-white"
                           style={{ backgroundColor: themeColor }}
                         >
-                          Print PDF
+                          Cetak PDF
                         </span>
                       </div>
                       <div className="grid grid-cols-7 gap-1 text-center text-[10px]">
@@ -382,20 +491,20 @@ export default function BuilderLivePreview({
                             </div>
                           )
                         )}
-                        {Array.from({ length: 14 }, (_, i) => i + 1).map((d) => (
+                        {Array.from({ length: 21 }, (_, i) => i + 1).map((d) => (
                           <div
                             key={d}
-                            className="rounded-lg border border-slate-100 p-1.5 min-h-[42px] text-left"
+                            className="rounded-lg border border-slate-100 p-1.5 min-h-[46px] text-left"
                           >
                             <span className="font-semibold text-slate-600">
                               {d}
                             </span>
-                            {(d === 3 || d === 10) && (
+                            {(d === 3 || d === 10 || d === 17) && (
                               <div
                                 className="mt-0.5 rounded px-1 py-0.5 text-[8px] font-semibold text-white truncate"
                                 style={{ backgroundColor: themeColor }}
                               >
-                                Misi {d === 3 ? '1' : '4'}
+                                Misi {d === 3 ? '1' : d === 10 ? '4' : '6'}
                               </div>
                             )}
                           </div>
@@ -409,13 +518,13 @@ export default function BuilderLivePreview({
                       <div className="grid grid-cols-3 gap-2.5">
                         <div className="rounded-xl border border-slate-200 bg-white p-3">
                           <p className="text-[10px] text-slate-500">
-                            Children listed
+                            Siswa Terdaftar
                           </p>
                           <p className="text-base font-bold text-slate-900">5</p>
                         </div>
                         <div className="rounded-xl border border-slate-200 bg-white p-3">
                           <p className="text-[10px] text-slate-500">
-                            Notes logged
+                            Catatan Tersimpan
                           </p>
                           <p className="text-base font-bold text-emerald-600">
                             3
@@ -423,10 +532,10 @@ export default function BuilderLivePreview({
                         </div>
                         <div className="rounded-xl border border-slate-200 bg-white p-3">
                           <p className="text-[10px] text-slate-500">
-                            Attendance
+                            Kehadiran
                           </p>
                           <p className="text-xs font-bold text-emerald-700 mt-1">
-                            92% Present
+                            92% Hadir
                           </p>
                         </div>
                       </div>
@@ -441,6 +550,16 @@ export default function BuilderLivePreview({
                           {
                             name: 'Bima Pratama Wijaya',
                             misi: 'Misi 3',
+                            link: false,
+                          },
+                          {
+                            name: 'Citra Kirana Lestari',
+                            misi: 'Misi 5',
+                            link: true,
+                          },
+                          {
+                            name: 'Danish Faizul Haq',
+                            misi: 'Misi 2',
                             link: false,
                           },
                         ].map((st) => (
@@ -473,7 +592,7 @@ export default function BuilderLivePreview({
                                 className="inline-block rounded-lg px-2.5 py-1 text-[10px] font-semibold text-white"
                                 style={{ backgroundColor: themeColor }}
                               >
-                                Let&apos;s observe
+                                Mulai Observasi
                               </span>
                             </div>
                           </div>
@@ -494,10 +613,10 @@ export default function BuilderLivePreview({
                           />
                           <div>
                             <p className="text-[9px] font-bold uppercase text-slate-400">
-                              Official Learning Journal
+                              Learning Journal Resmi
                             </p>
                             <p className="text-xs font-bold text-slate-900">
-                              {displayName} — Alya Putri
+                              {displayName} — Alya Putri Ramadhani
                             </p>
                           </div>
                         </div>
@@ -506,49 +625,97 @@ export default function BuilderLivePreview({
                           style={{ color: themeColor }}
                         />
                       </div>
-                      <div className="rounded-lg bg-slate-50 p-2.5 border border-slate-100 text-[11px] text-slate-700">
-                        <span className="font-bold">Learning Objectives:</span>{' '}
-                        Keterlibatan Aktif, Kreatif, Digital Innovation &amp;
-                        Inquiry, Problem Solving, Collaboration.
+                      <div className="rounded-lg bg-slate-50 p-3 border border-slate-100 text-[11px] text-slate-700 space-y-1">
+                        <p className="font-bold">Learning Objectives:</p>
+                        <p>• Mengembangkan kemampuan berpikir kritis &amp; kreativitas rekayasa.</p>
+                        <p>• Melatih kolaborasi tim dalam proyek STEM berbasis misi.</p>
+                      </div>
+                      <div className="space-y-1.5 text-[11px] text-slate-600">
+                        <p className="font-bold text-slate-800">
+                          Skills, Abilities &amp; Descriptions:
+                        </p>
+                        <p>• Keterlibatan Aktif — Sangat Baik</p>
+                        <p>• Kreatif &amp; Digital Innovation — Sangat Baik</p>
+                        <p>• Problem Solving &amp; Collaboration — Berkembang Pesat</p>
                       </div>
                     </div>
                   )}
 
-                  {schoolTab === 'manage_accounts' && (
+                  {schoolTab === 'manage_accounts' && rolePreview === 'admin' && (
                     <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-3">
-                      <div className="flex items-center gap-2">
-                        {['Data Admin', 'Data Tutor/Guru', 'Data Orang Tua'].map(
-                          (tab, i) => (
-                            <span
-                              key={tab}
-                              className={`rounded-lg px-2.5 py-1 text-[10px] font-semibold ${
-                                i === 0
-                                  ? 'text-white'
-                                  : 'bg-slate-100 text-slate-600'
-                              }`}
-                              style={
-                                i === 0
-                                  ? { backgroundColor: themeColor }
-                                  : undefined
-                              }
-                            >
-                              {tab}
-                            </span>
-                          )
-                        )}
-                      </div>
-                      <div className="rounded-lg border border-slate-200 p-2.5 flex items-center justify-between">
-                        <div>
-                          <p className="text-xs font-bold text-slate-900">
-                            Admin {displayName}
-                          </p>
-                          <p className="text-[10px] text-slate-500">
-                            admin@{slug}.sch.id
-                          </p>
+                      <div className="flex items-center justify-between">
+                        <div className="flex items-center gap-1.5">
+                          {['Data Admin', 'Data Tutor/Guru', 'Data Orang Tua'].map(
+                            (tab, i) => (
+                              <span
+                                key={tab}
+                                className={`rounded-lg px-2.5 py-1 text-[10px] font-semibold ${
+                                  i === 0
+                                    ? 'text-white'
+                                    : 'bg-slate-100 text-slate-600'
+                                }`}
+                                style={
+                                  i === 0
+                                    ? { backgroundColor: themeColor }
+                                    : undefined
+                                }
+                              >
+                                {tab}
+                              </span>
+                            )
+                          )}
                         </div>
-                        <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700">
-                          Active
+                        <span
+                          className="rounded-lg px-2.5 py-1 text-[10px] font-semibold text-white"
+                          style={{ backgroundColor: themeColor }}
+                        >
+                          + Tambah Akun
                         </span>
+                      </div>
+
+                      <div className="space-y-2">
+                        {[
+                          {
+                            role: 'ADMIN',
+                            name: `Admin ${displayName}`,
+                            email: displayAdminEmail,
+                          },
+                          {
+                            role: 'TUTOR',
+                            name: 'Kak Dinda Permata (Explorer A)',
+                            email: `dinda@${slug}.sch.id`,
+                          },
+                          {
+                            role: 'PARENT',
+                            name: 'Bapak Hendra (Wali Alya)',
+                            email: 'hendra.ortu@gmail.com',
+                          },
+                        ].map((acc) => (
+                          <div
+                            key={acc.email}
+                            className="rounded-lg border border-slate-200 p-2.5 flex items-center justify-between"
+                          >
+                            <div className="flex items-center gap-2.5 min-w-0">
+                              <div
+                                className="w-7 h-7 rounded-full text-white text-[10px] font-bold flex items-center justify-center shrink-0"
+                                style={{ backgroundColor: themeColor }}
+                              >
+                                <UserCheck className="w-3.5 h-3.5" />
+                              </div>
+                              <div className="min-w-0">
+                                <p className="text-xs font-bold text-slate-900 truncate">
+                                  {acc.name}
+                                </p>
+                                <p className="text-[10px] text-slate-500 truncate">
+                                  {acc.email}
+                                </p>
+                              </div>
+                            </div>
+                            <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[9px] font-bold text-emerald-700 shrink-0">
+                              {acc.role}
+                            </span>
+                          </div>
+                        ))}
                       </div>
                     </div>
                   )}
@@ -558,7 +725,7 @@ export default function BuilderLivePreview({
           </div>
         ) : (
           /* ============================================================
-             MODE 2: PREVIEW PARENT PORTAL (/p/:slug)
+             MODE 3: PREVIEW ORANG TUA (PARENT PORTAL)
              ============================================================ */
           <div className="flex-1 flex flex-col min-h-0">
             {!parentPortalEnabled ? (
@@ -569,7 +736,7 @@ export default function BuilderLivePreview({
                     Parent Portal Dinonaktifkan
                   </p>
                   <p className="text-[11px] text-slate-500">
-                    Centang modul <strong>Parent Portal (/p/:slug)</strong> di panel kiri untuk mengaktifkan halaman khusus Orang Tua ini.
+                    Centang modul <strong>Parent Portal (/p/:slug)</strong> di panel kiri untuk mengaktifkan tampilan Orang Tua ini.
                   </p>
                 </div>
               </div>
@@ -592,44 +759,49 @@ export default function BuilderLivePreview({
                     </span>
                   </div>
 
-                  <div className="inline-flex rounded-lg bg-slate-100 p-0.5 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => setParentTab('portfolio')}
-                      className={`px-2.5 py-1 rounded-md text-[10px] font-semibold transition ${
-                        parentTab === 'portfolio'
-                          ? 'text-white shadow-xs'
-                          : 'text-slate-600'
-                      }`}
-                      style={
-                        parentTab === 'portfolio'
-                          ? { backgroundColor: themeColor }
-                          : undefined
-                      }
-                    >
-                      Child Portfolio
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setParentTab('journal')}
-                      className={`px-2.5 py-1 rounded-md text-[10px] font-semibold transition ${
-                        parentTab === 'journal'
-                          ? 'text-white shadow-xs'
-                          : 'text-slate-600'
-                      }`}
-                      style={
-                        parentTab === 'journal'
-                          ? { backgroundColor: themeColor }
-                          : undefined
-                      }
-                    >
-                      Learning Journal
-                    </button>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <div className="inline-flex rounded-lg bg-slate-100 p-0.5">
+                      <button
+                        type="button"
+                        onClick={() => setParentTab('portfolio')}
+                        className={`px-2.5 py-1 rounded-md text-[10px] font-semibold transition ${
+                          parentTab === 'portfolio'
+                            ? 'text-white shadow-xs'
+                            : 'text-slate-600'
+                        }`}
+                        style={
+                          parentTab === 'portfolio'
+                            ? { backgroundColor: themeColor }
+                            : undefined
+                        }
+                      >
+                        Child Portfolio
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setParentTab('journal')}
+                        className={`px-2.5 py-1 rounded-md text-[10px] font-semibold transition ${
+                          parentTab === 'journal'
+                            ? 'text-white shadow-xs'
+                            : 'text-slate-600'
+                        }`}
+                        style={
+                          parentTab === 'journal'
+                            ? { backgroundColor: themeColor }
+                            : undefined
+                        }
+                      >
+                        Learning Journal
+                      </button>
+                    </div>
+                    <span className="hidden sm:inline-block rounded-lg border border-rose-200 bg-rose-50 px-2 py-1 text-[10px] font-semibold text-rose-700">
+                      Keluar
+                    </span>
                   </div>
                 </div>
 
-                {/* Parent Portal Body */}
-                <div className="flex-1 p-4 overflow-y-auto space-y-3.5">
+                {/* Scrollable Parent Portal Body */}
+                <div className="flex-1 min-h-0 overflow-y-auto p-4 space-y-3.5">
                   {parentTab === 'portfolio' ? (
                     <>
                       {/* Header Profil Anak */}
@@ -658,7 +830,7 @@ export default function BuilderLivePreview({
 
                         <span className="hidden sm:inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 text-[10px] font-semibold text-slate-700">
                           <Download className="w-3 h-3" />
-                          PDF
+                          Unduh PDF
                         </span>
                       </div>
 
@@ -666,7 +838,7 @@ export default function BuilderLivePreview({
                       <div className="grid grid-cols-3 gap-2.5">
                         <div className="rounded-xl border border-slate-200 bg-white p-3">
                           <p className="text-[10px] text-slate-500">
-                            Observation notes
+                            Catatan Observasi
                           </p>
                           <p className="text-sm font-bold text-slate-900 mt-0.5">
                             4
@@ -674,7 +846,7 @@ export default function BuilderLivePreview({
                         </div>
                         <div className="rounded-xl border border-slate-200 bg-white p-3">
                           <p className="text-[10px] text-slate-500">
-                            Completed missions
+                            Misi Selesai
                           </p>
                           <p className="text-sm font-bold text-indigo-600 mt-0.5">
                             4 / 12
@@ -682,7 +854,7 @@ export default function BuilderLivePreview({
                         </div>
                         <div className="rounded-xl border border-slate-200 bg-white p-3">
                           <p className="text-[10px] text-slate-500">
-                            Environment
+                            Lingkungan
                           </p>
                           <p className="text-[11px] font-bold text-slate-900 mt-0.5 flex items-center gap-1">
                             <Trees className="w-3.5 h-3.5 text-emerald-600" />
@@ -696,10 +868,10 @@ export default function BuilderLivePreview({
                         <div className="sm:col-span-7 rounded-xl border border-slate-200 bg-white p-3.5 space-y-2">
                           <p className="text-[11px] font-bold text-slate-900 flex items-center gap-1.5">
                             <Sparkles className="w-3.5 h-3.5 text-indigo-600" />
-                            Learning Progress Summary
+                            Ringkasan Perkembangan Belajar
                           </p>
                           <p className="text-[11px] text-slate-600 leading-relaxed">
-                            Ananda sangat antusias menyelesaikan tantangan logika dasar dan aktif berdiskusi dalam kelompok.
+                            Ananda sangat antusias menyelesaikan tantangan logika dasar dan aktif berdiskusi bersama kelompoknya.
                           </p>
                           <div className="pt-1 space-y-1.5">
                             <div className="flex justify-between text-[10px] font-semibold text-slate-600">
@@ -734,6 +906,28 @@ export default function BuilderLivePreview({
                         </div>
                       </div>
 
+                      {/* Weekend Extension & Message Admin */}
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div className="rounded-xl border border-amber-200 bg-amber-50/60 p-3 space-y-1">
+                          <p className="text-[11px] font-bold text-slate-900 flex items-center gap-1.5">
+                            <Home className="w-3.5 h-3.5 text-amber-600" />
+                            Aktivitas Akhir Pekan di Rumah
+                          </p>
+                          <p className="text-[10px] text-slate-600">
+                            Ajak ananda membuat jembatan mini dari stik es krim dan uji kekuatannya!
+                          </p>
+                        </div>
+                        <div className="rounded-xl border border-slate-200 bg-white p-3 space-y-1">
+                          <p className="text-[11px] font-bold text-slate-900 flex items-center gap-1.5">
+                            <MessageSquare className="w-3.5 h-3.5 text-indigo-600" />
+                            Kirim Pesan ke Tim Admin
+                          </p>
+                          <p className="text-[10px] text-slate-500">
+                            Orang tua dapat langsung menghubungi fasilitator sekolah.
+                          </p>
+                        </div>
+                      </div>
+
                       {/* Dokumentasi Google Drive */}
                       <div className="rounded-xl border border-slate-200 bg-white p-3 flex items-center justify-between">
                         <div className="flex items-center gap-2 text-[11px] font-semibold text-slate-700">
@@ -757,7 +951,7 @@ export default function BuilderLivePreview({
                         />
                         <div>
                           <p className="text-[9px] font-bold uppercase text-slate-400">
-                            Official Learning Journal
+                            Learning Journal Resmi
                           </p>
                           <p className="text-xs font-bold text-slate-900">
                             {displayName} — Alya Putri Ramadhani

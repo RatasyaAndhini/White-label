@@ -323,9 +323,9 @@ export default function BuilderPage() {
   }
 
   return (
-    <div className="min-h-screen bg-slate-50 flex flex-col">
+    <div className="min-h-screen lg:h-screen bg-slate-50 flex flex-col lg:overflow-hidden">
       {/* Top Action Header */}
-      <header className="sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-slate-200">
+      <header className="shrink-0 z-30 bg-white/95 backdrop-blur border-b border-slate-200">
         <div className="max-w-[1440px] mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3 min-w-0">
             <Link
@@ -366,18 +366,18 @@ export default function BuilderPage() {
         </div>
       </header>
 
-      {/* Split View Content */}
-      <main className="flex-1 max-w-[1440px] w-full mx-auto px-4 sm:px-6 py-6">
+      {/* Split-Pane Dual Independent Scroll Content */}
+      <main className="flex-1 min-h-0 max-w-[1440px] w-full mx-auto px-4 sm:px-6 py-5 flex flex-col lg:overflow-hidden">
         {error && (
-          <div className="mb-5 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700 flex items-center gap-2.5">
+          <div className="mb-4 shrink-0 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700 flex items-center gap-2.5">
             <AlertCircle className="w-4 h-4 shrink-0" />
             <span>{error}</span>
           </div>
         )}
 
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-          {/* Panel Kiri — Konfigurasi & Checklist Fitur */}
-          <div className="lg:col-span-5 space-y-6">
+        <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 gap-6 lg:overflow-hidden">
+          {/* Panel Kiri — Form Konfigurasi Sekolah (Scroll Independen) */}
+          <div className="lg:col-span-5 lg:h-full lg:overflow-y-auto lg:pr-2 space-y-6 pb-6">
             {/* Section 1: Identitas Sekolah */}
             <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs space-y-5">
               <div className="flex items-center gap-2 border-b border-slate-100 pb-3">
@@ -651,11 +651,12 @@ export default function BuilderPage() {
             </section>
           </div>
 
-          {/* Panel Kanan — Live Visual Preview */}
-          <div className="lg:col-span-7 lg:sticky lg:top-22">
+          {/* Panel Kanan — Live Visual Preview (Scroll Independen) */}
+          <div className="lg:col-span-7 lg:h-full flex flex-col min-h-[540px] lg:min-h-0 lg:overflow-hidden">
             <BuilderLivePreview
               schoolName={schoolName}
               slug={slug}
+              adminEmail={adminEmail || existingAdmins[0]?.email}
               themeColor={themeColor}
               logoUrl={logoPreview}
               enabledFeatures={enabledFeatures}
