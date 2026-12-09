@@ -14,7 +14,9 @@ export const TRANSLATIONS = {
     tabCurriculum: 'Kurikulum',
     tabPlanner: 'Lesson Planner',
     tabObservation: 'Observasi & Checklist',
+    tabAttendance: 'Absensi Harian',
     tabJournal: 'Learning Journal',
+    tabInfoCalendar: 'Info & Kalender',
     tabAccounts: 'Kelola Akun',
 
     // Dashboard Tab
@@ -163,7 +165,9 @@ export const TRANSLATIONS = {
     tabCurriculum: 'Curriculum',
     tabPlanner: 'Lesson Planner',
     tabObservation: 'Observation & Checklist',
+    tabAttendance: 'Daily Attendance',
     tabJournal: 'Learning Journal',
+    tabInfoCalendar: 'Info & Calendar',
     tabAccounts: 'Manage Accounts',
 
     // Dashboard Tab

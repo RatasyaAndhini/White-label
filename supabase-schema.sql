@@ -22,7 +22,10 @@ CREATE TABLE IF NOT EXISTS public.school_projects (
     "curriculum": true,
     "lesson_planner": true,
     "observation_checklist": true,
+    "daily_attendance": true,
     "learning_journal": true,
+    "school_announcements": true,
+    "academic_calendar": true,
     "manage_accounts": true,
     "parent_portal": true
   }'::jsonb,
@@ -111,6 +114,57 @@ CREATE TABLE IF NOT EXISTS public.learning_journals (
   UNIQUE (project_id, student_id)
 );
 
+-- Tabel daily_attendance_sessions: sesi absensi harian per kelas & materi yang diajarkan
+CREATE TABLE IF NOT EXISTS public.daily_attendance_sessions (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  project_id UUID NOT NULL REFERENCES public.school_projects(id) ON DELETE CASCADE,
+  class_id UUID REFERENCES public.classes(id) ON DELETE SET NULL,
+  class_name TEXT NOT NULL DEFAULT '',
+  session_date DATE NOT NULL,
+  material_taught TEXT NOT NULL DEFAULT '',
+  notes TEXT DEFAULT '',
+  created_by TEXT DEFAULT '',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (project_id, class_name, session_date)
+);
+
+-- Tabel daily_attendance_records: status kehadiran per siswa per sesi
+CREATE TABLE IF NOT EXISTS public.daily_attendance_records (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  session_id UUID NOT NULL REFERENCES public.daily_attendance_sessions(id) ON DELETE CASCADE,
+  project_id UUID NOT NULL REFERENCES public.school_projects(id) ON DELETE CASCADE,
+  student_id UUID NOT NULL REFERENCES public.students(id) ON DELETE CASCADE,
+  attendance_date DATE NOT NULL,
+  status TEXT NOT NULL DEFAULT 'Hadir' CHECK (status IN ('Hadir', 'Sakit', 'Izin', 'Alpha')),
+  note TEXT DEFAULT '',
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (session_id, student_id)
+);
+
+-- Tabel school_announcements: papan pengumuman / berita resmi sekolah
+CREATE TABLE IF NOT EXISTS public.school_announcements (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  project_id UUID NOT NULL REFERENCES public.school_projects(id) ON DELETE CASCADE,
+  title TEXT NOT NULL,
+  content TEXT NOT NULL DEFAULT '',
+  category TEXT NOT NULL DEFAULT 'Info Umum' CHECK (category IN ('Info Umum', 'Kegiatan', 'Penting')),
+  is_pinned BOOLEAN NOT NULL DEFAULT false,
+  published_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  author_name TEXT NOT NULL DEFAULT ''
+);
+
+-- Tabel academic_calendar_events: kalender akademik 1 semester
+CREATE TABLE IF NOT EXISTS public.academic_calendar_events (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  project_id UUID NOT NULL REFERENCES public.school_projects(id) ON DELETE CASCADE,
+  title TEXT NOT NULL,
+  event_date DATE NOT NULL,
+  end_date DATE,
+  event_type TEXT NOT NULL DEFAULT 'Acara Khusus' CHECK (event_type IN ('Libur Sekolah', 'Ujian', 'Rapat', 'Acara Khusus')),
+  description TEXT DEFAULT '',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
 -- Index untuk performa query
 CREATE INDEX IF NOT EXISTS idx_school_projects_user_id ON public.school_projects(user_id);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_school_projects_slug ON public.school_projects(slug);
@@ -178,6 +232,10 @@ ALTER TABLE public.students ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.parent_student ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.student_observations ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.learning_journals ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.daily_attendance_sessions ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.daily_attendance_records ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.school_announcements ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.academic_calendar_events ENABLE ROW LEVEL SECURITY;
 
 -- 2A. school_projects: branding sekolah bisa dibaca untuk halaman login /s/:slug & /p/:slug/login
 DROP POLICY IF EXISTS "Public can view school_projects by slug" ON public.school_projects;
@@ -271,6 +329,44 @@ CREATE POLICY "Portal can access learning_journals"
   TO anon, authenticated
   USING (true)
   WITH CHECK (true);
+
+-- 2E. Kebijakan RLS & GRANT untuk Absensi Harian, Pengumuman, & Kalender Akademik
+DROP POLICY IF EXISTS "Portal can access daily_attendance_sessions" ON public.daily_attendance_sessions;
+CREATE POLICY "Portal can access daily_attendance_sessions"
+  ON public.daily_attendance_sessions
+  FOR ALL
+  TO anon, authenticated
+  USING (true)
+  WITH CHECK (true);
+
+DROP POLICY IF EXISTS "Portal can access daily_attendance_records" ON public.daily_attendance_records;
+CREATE POLICY "Portal can access daily_attendance_records"
+  ON public.daily_attendance_records
+  FOR ALL
+  TO anon, authenticated
+  USING (true)
+  WITH CHECK (true);
+
+DROP POLICY IF EXISTS "Portal can access school_announcements" ON public.school_announcements;
+CREATE POLICY "Portal can access school_announcements"
+  ON public.school_announcements
+  FOR ALL
+  TO anon, authenticated
+  USING (true)
+  WITH CHECK (true);
+
+DROP POLICY IF EXISTS "Portal can access academic_calendar_events" ON public.academic_calendar_events;
+CREATE POLICY "Portal can access academic_calendar_events"
+  ON public.academic_calendar_events
+  FOR ALL
+  TO anon, authenticated
+  USING (true)
+  WITH CHECK (true);
+
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.daily_attendance_sessions TO anon, authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.daily_attendance_records TO anon, authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.school_announcements TO anon, authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.academic_calendar_events TO anon, authenticated;
 
 -- ============================================================================
 -- 3. SUPABASE STORAGE BUCKET: school-logos

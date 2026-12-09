@@ -1,6 +1,8 @@
 import {
   BookOpen,
   Calendar,
+  CalendarCheck2,
+  CalendarRange,
   ClipboardCheck,
   FileSpreadsheet,
   Globe,
@@ -14,6 +16,8 @@ const ICON_MAP = {
   LayoutDashboard,
   BookOpen,
   Calendar,
+  CalendarCheck2,
+  CalendarRange,
   ClipboardCheck,
   FileSpreadsheet,
   Users,

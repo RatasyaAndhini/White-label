@@ -4,6 +4,8 @@ import {
   AlertCircle,
   BookCheck,
   BookOpen,
+  CalendarCheck2,
+  CalendarRange,
   CheckCircle2,
   Download,
   ExternalLink,
@@ -18,12 +20,14 @@ import {
   Trees,
 } from 'lucide-react';
 import { supabase } from '../lib/supabase';
+import { isInfoCalendarEnabled } from '../constants/features';
 import { useAuth } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
 import SchoolLogo from '../components/SchoolLogo';
 import AttendanceDonutChart from '../components/AttendanceDonutChart';
 import LearningGardenVisual from '../components/portal/LearningGardenVisual';
 import PortalLearningJournalTab from '../components/portal/PortalLearningJournalTab';
+import PortalInfoCalendarTab from '../components/portal/PortalInfoCalendarTab';
 
 function parseMissionNumber(missionName = 'Misi 1') {
   const match = String(missionName).match(/\d+/);
@@ -44,6 +48,10 @@ export default function ParentPortalPage({
   const [students, setStudents] = useState([]);
   const [observations, setObservations] = useState([]);
   const [journals, setJournals] = useState([]);
+  const [dailySessions, setDailySessions] = useState([]);
+  const [dailyRecords, setDailyRecords] = useState([]);
+  const [announcements, setAnnouncements] = useState([]);
+  const [calendarEvents, setCalendarEvents] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
@@ -106,9 +114,28 @@ export default function ParentPortalPage({
       let studentsData = [];
       let obsData = [];
       let journalsData = [];
+      let dailyRecordsData = [];
+
+      const [sessRes, annRes, calRes] = await Promise.all([
+        supabase
+          .from('daily_attendance_sessions')
+          .select('*')
+          .eq('project_id', projectData.id)
+          .order('session_date', { ascending: false }),
+        supabase
+          .from('school_announcements')
+          .select('*')
+          .eq('project_id', projectData.id)
+          .order('published_at', { ascending: false }),
+        supabase
+          .from('academic_calendar_events')
+          .select('*')
+          .eq('project_id', projectData.id)
+          .order('event_date', { ascending: true }),
+      ]);
 
       if (linkedStudentIds.length > 0) {
-        const [stuRes, obsRes, jRes] = await Promise.all([
+        const [stuRes, obsRes, jRes, dRecRes] = await Promise.all([
           supabase
             .from('students')
             .select('*')
@@ -127,10 +154,17 @@ export default function ParentPortalPage({
             .select('*')
             .eq('project_id', projectData.id)
             .in('student_id', linkedStudentIds),
+          supabase
+            .from('daily_attendance_records')
+            .select('*')
+            .eq('project_id', projectData.id)
+            .in('student_id', linkedStudentIds)
+            .order('attendance_date', { ascending: false }),
         ]);
         studentsData = stuRes.data || [];
         obsData = obsRes.data || [];
         journalsData = jRes.data || [];
+        dailyRecordsData = dRecRes.data || [];
       }
 
       if (!mounted) return;
@@ -138,6 +172,10 @@ export default function ParentPortalPage({
       setStudents(studentsData);
       setObservations(obsData);
       setJournals(journalsData);
+      setDailySessions(sessRes.data || []);
+      setDailyRecords(dailyRecordsData);
+      setAnnouncements(annRes.data || []);
+      setCalendarEvents(calRes.data || []);
       if (studentsData.length > 0) {
         setSelectedStudentId(studentsData[0].id);
       }
@@ -266,6 +304,69 @@ export default function ParentPortalPage({
     Boolean(o.gdrive_photo_url?.trim())
   );
 
+  // Hitung Status Absensi Hari Ini & Rekap 1 Semester dari daily_attendance_records
+  const now = new Date();
+  const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(
+    2,
+    '0'
+  )}-${String(now.getDate()).padStart(2, '0')}`;
+
+  const childDailyRecords = dailyRecords.filter(
+    (r) => r.student_id === activeStudent?.id
+  );
+  const todayRecord =
+    childDailyRecords.find((r) => r.attendance_date === todayStr) || null;
+  const todaySession = todayRecord
+    ? dailySessions.find((s) => s.id === todayRecord.session_id)
+    : dailySessions.find(
+        (s) =>
+          s.class_name === activeStudent?.class_name &&
+          s.session_date === todayStr
+      );
+
+  const semesterRecap = { Hadir: 0, Sakit: 0, Izin: 0, Alpha: 0 };
+  for (const r of childDailyRecords) {
+    if (semesterRecap[r.status] !== undefined) {
+      semesterRecap[r.status] += 1;
+    }
+  }
+  const absenceHistory = childDailyRecords.filter(
+    (r) => r.status !== 'Hadir'
+  );
+
+  const todayStatusBadge = (() => {
+    if (!todayRecord) {
+      return {
+        label: 'Belum diabsen hari ini',
+        cls: 'bg-slate-100 text-slate-600 border-slate-200',
+      };
+    }
+    if (todayRecord.status === 'Hadir') {
+      return {
+        label: 'Status Hari Ini: Hadir',
+        cls: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+      };
+    }
+    if (todayRecord.status === 'Izin') {
+      return {
+        label: 'Status Hari Ini: Izin',
+        cls: 'bg-amber-50 text-amber-700 border-amber-200',
+      };
+    }
+    if (todayRecord.status === 'Sakit') {
+      return {
+        label: 'Status Hari Ini: Sakit',
+        cls: 'bg-sky-50 text-sky-700 border-sky-200',
+      };
+    }
+    return {
+      label: 'Status Hari Ini: Alpha',
+      cls: 'bg-rose-50 text-rose-700 border-rose-200',
+    };
+  })();
+
+  const showInfoCalendarTab = isInfoCalendarEnabled(project.enabled_features);
+
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col">
       {/* Header Khusus Parent Portal (Hanya 2 Tab Navigasi + Toggle Bahasa + Tombol Keluar) */}
@@ -303,11 +404,11 @@ export default function ParentPortalPage({
               </select>
             )}
 
-            <nav className="inline-flex rounded-xl bg-slate-100 p-1">
+            <nav className="inline-flex rounded-xl bg-slate-100 p-1 overflow-x-auto max-w-full">
               <button
                 type="button"
                 onClick={() => setActiveTab('portfolio')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition ${
                   activeTab === 'portfolio'
                     ? 'text-white shadow-xs'
                     : 'text-slate-600 hover:text-slate-900'
@@ -323,7 +424,7 @@ export default function ParentPortalPage({
               <button
                 type="button"
                 onClick={() => setActiveTab('journal')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition ${
                   activeTab === 'journal'
                     ? 'text-white shadow-xs'
                     : 'text-slate-600 hover:text-slate-900'
@@ -336,6 +437,25 @@ export default function ParentPortalPage({
               >
                 {t('learningJournalTab')}
               </button>
+              {showInfoCalendarTab && (
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('info_calendar')}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition ${
+                    activeTab === 'info_calendar'
+                      ? 'text-white shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                  style={
+                    activeTab === 'info_calendar'
+                      ? { backgroundColor: themeColor }
+                      : undefined
+                  }
+                >
+                  <CalendarRange className="w-3.5 h-3.5" />
+                  {t('tabInfoCalendar')}
+                </button>
+              )}
             </nav>
 
             <button
@@ -361,7 +481,15 @@ export default function ParentPortalPage({
 
       {/* Main Content */}
       <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-7">
-        {!activeStudent ? (
+        {activeTab === 'info_calendar' && showInfoCalendarTab ? (
+          <PortalInfoCalendarTab
+            projectId={project.id}
+            themeColor={themeColor}
+            announcements={announcements}
+            events={calendarEvents}
+            canEdit={false}
+          />
+        ) : !activeStudent ? (
           <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-12 text-center">
             <BookCheck className="w-10 h-10 text-slate-300 mx-auto mb-3" />
             <h2 className="text-base font-semibold text-slate-900">
@@ -467,6 +595,111 @@ export default function ParentPortalPage({
                 </p>
               </div>
             </div>
+
+            {/* Kartu Menonjol: Kehadiran & Rekap Semester (Absensi Harian) */}
+            {project.enabled_features?.daily_attendance !== false && (
+              <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs space-y-4">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-4">
+                  <div className="flex items-center gap-2.5">
+                    <div
+                      className="w-9 h-9 rounded-xl text-white flex items-center justify-center shrink-0"
+                      style={{ backgroundColor: themeColor }}
+                    >
+                      <CalendarCheck2 className="w-4 h-4" />
+                    </div>
+                    <div>
+                      <h3 className="text-sm font-bold text-slate-900">
+                        Kehadiran &amp; Rekap Semester
+                      </h3>
+                      <p className="text-xs text-slate-500">
+                        Pembaruan absensi harian langsung dari guru kelas
+                      </p>
+                    </div>
+                  </div>
+
+                  <span
+                    className={`inline-flex items-center rounded-full border px-3.5 py-1 text-xs font-bold shrink-0 ${todayStatusBadge.cls}`}
+                  >
+                    {todayStatusBadge.label}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+                  {/* Info Materi Hari Ini */}
+                  <div className="lg:col-span-5 rounded-xl bg-slate-50 border border-slate-100 p-4 space-y-1.5">
+                    <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                      Materi Hari Ini ({todayStr})
+                    </p>
+                    <p className="text-sm font-semibold text-slate-900">
+                      {todaySession?.material_taught ||
+                        'Belum ada materi tercatat untuk hari ini.'}
+                    </p>
+                    {todayRecord?.note && (
+                      <p className="text-xs text-slate-600 pt-1">
+                        Catatan guru: {todayRecord.note}
+                      </p>
+                    )}
+                  </div>
+
+                  {/* Rekap Total 1 Semester */}
+                  <div className="lg:col-span-7 space-y-3">
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                      <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3 text-center">
+                        <p className="text-[11px] font-medium text-emerald-700">
+                          Hadir
+                        </p>
+                        <p className="text-lg font-bold text-emerald-900 mt-0.5">
+                          {semesterRecap.Hadir}x
+                        </p>
+                      </div>
+                      <div className="rounded-xl border border-sky-200 bg-sky-50/70 p-3 text-center">
+                        <p className="text-[11px] font-medium text-sky-700">
+                          Sakit
+                        </p>
+                        <p className="text-lg font-bold text-sky-900 mt-0.5">
+                          {semesterRecap.Sakit}x
+                        </p>
+                      </div>
+                      <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-3 text-center">
+                        <p className="text-[11px] font-medium text-amber-700">
+                          Izin
+                        </p>
+                        <p className="text-lg font-bold text-amber-900 mt-0.5">
+                          {semesterRecap.Izin}x
+                        </p>
+                      </div>
+                      <div className="rounded-xl border border-rose-200 bg-rose-50/70 p-3 text-center">
+                        <p className="text-[11px] font-medium text-rose-700">
+                          Alpha
+                        </p>
+                        <p className="text-lg font-bold text-rose-900 mt-0.5">
+                          {semesterRecap.Alpha}x
+                        </p>
+                      </div>
+                    </div>
+
+                    {absenceHistory.length > 0 && (
+                      <div className="rounded-xl border border-slate-200 p-3 space-y-1.5">
+                        <p className="text-[11px] font-bold text-slate-600">
+                          Riwayat Tanggal Ketidakhadiran:
+                        </p>
+                        <div className="flex flex-wrap gap-1.5">
+                          {absenceHistory.slice(0, 6).map((abs) => (
+                            <span
+                              key={abs.id}
+                              className="rounded-md bg-slate-100 px-2 py-0.5 text-[11px] text-slate-700"
+                            >
+                              {abs.attendance_date} ({abs.status})
+                              {abs.note ? ` — ${abs.note}` : ''}
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+            )}
 
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
               <div className="lg:col-span-7 rounded-2xl border border-slate-200 bg-white p-6 space-y-4">

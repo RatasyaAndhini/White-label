@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   Award,
+  CalendarCheck2,
+  CalendarRange,
   CheckCircle2,
   ClipboardCheck,
   Clock,
@@ -10,6 +12,7 @@ import {
   Globe,
   Home,
   Link2,
+  Megaphone,
   MessageSquare,
   Shield,
   Sparkles,
@@ -18,7 +21,7 @@ import {
   UserCheck,
   Users,
 } from 'lucide-react';
-import { FEATURE_MODULES } from '../constants/features';
+import { FEATURE_MODULES, isInfoCalendarEnabled } from '../constants/features';
 import FeatureIcon from './FeatureIcon';
 import SchoolLogo from './SchoolLogo';
 
@@ -27,7 +30,9 @@ const ADMIN_MODULE_KEYS = new Set([
   'curriculum',
   'lesson_planner',
   'observation_checklist',
+  'daily_attendance',
   'learning_journal',
+  'info_calendar',
   'manage_accounts',
 ]);
 
@@ -36,7 +41,9 @@ const TUTOR_MODULE_KEYS = new Set([
   'curriculum',
   'lesson_planner',
   'observation_checklist',
+  'daily_attendance',
   'learning_journal',
+  'info_calendar',
 ]);
 
 export default function BuilderLivePreview({
@@ -53,9 +60,13 @@ export default function BuilderLivePreview({
   const activeModulesForRole = useMemo(() => {
     const allowedKeys =
       rolePreview === 'admin' ? ADMIN_MODULE_KEYS : TUTOR_MODULE_KEYS;
-    return FEATURE_MODULES.filter(
-      (mod) => allowedKeys.has(mod.key) && enabledFeatures?.[mod.key]
-    );
+    return FEATURE_MODULES.filter((mod) => {
+      if (!allowedKeys.has(mod.key)) return false;
+      if (mod.key === 'info_calendar') {
+        return isInfoCalendarEnabled(enabledFeatures);
+      }
+      return Boolean(enabledFeatures?.[mod.key]);
+    });
   }, [enabledFeatures, rolePreview]);
 
   const [schoolTab, setSchoolTab] = useState(
@@ -719,6 +730,110 @@ export default function BuilderLivePreview({
                       </div>
                     </div>
                   )}
+
+                  {schoolTab === 'daily_attendance' && (
+                    <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-3">
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
+                          <CalendarCheck2 className="w-4 h-4 text-indigo-600" />
+                          Absensi Harian — Explorer A
+                        </span>
+                        <span
+                          className="rounded-lg px-2.5 py-1 text-[10px] font-semibold text-white"
+                          style={{ backgroundColor: themeColor }}
+                        >
+                          Simpan Absensi
+                        </span>
+                      </div>
+                      <div className="rounded-lg bg-slate-50 border border-slate-100 p-2.5 text-[11px] text-slate-700">
+                        <span className="font-bold">Materi Hari Ini:</span> Misi 4 — Merangkai Roda Gigi &amp; Energi Angin
+                      </div>
+                      <div className="space-y-2">
+                        {[
+                          { name: 'Alya Putri Ramadhani', st: 'Hadir', cls: 'bg-emerald-600 text-white' },
+                          { name: 'Bima Pratama Wijaya', st: 'Izin', cls: 'bg-amber-500 text-white' },
+                        ].map((r) => (
+                          <div
+                            key={r.name}
+                            className="rounded-lg border border-slate-200 p-2.5 flex items-center justify-between"
+                          >
+                            <span className="text-xs font-semibold text-slate-800">
+                              {r.name}
+                            </span>
+                            <span className={`rounded-md px-2 py-0.5 text-[10px] font-bold ${r.cls}`}>
+                              {r.st}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {schoolTab === 'info_calendar' && (
+                    <div className="space-y-3">
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
+                          <CalendarRange className="w-4 h-4 text-indigo-600" />
+                          Info &amp; Kalender Sekolah
+                        </span>
+                        {rolePreview === 'admin' ? (
+                          <div className="flex items-center gap-1.5">
+                            <span className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-[10px] font-semibold text-slate-700">
+                              + Buat Pengumuman
+                            </span>
+                            <span
+                              className="rounded-lg px-2 py-1 text-[10px] font-semibold text-white"
+                              style={{ backgroundColor: themeColor }}
+                            >
+                              + Tambah Agenda
+                            </span>
+                          </div>
+                        ) : (
+                          <span className="text-[10px] font-semibold text-slate-400">
+                            View-Only
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
+                        <div className="sm:col-span-7 rounded-xl border border-slate-200 bg-white p-3 space-y-2">
+                          <p className="text-[11px] font-bold text-slate-800">
+                            Kalender Akademik 1 Semester
+                          </p>
+                          <div className="grid grid-cols-2 gap-1.5">
+                            {[
+                              { tag: 'Libur Sekolah', title: 'Libur Nasional', bg: 'bg-rose-50 text-rose-700' },
+                              { tag: 'Ujian', title: 'Evaluasi Semester', bg: 'bg-amber-50 text-amber-700' },
+                              { tag: 'Rapat', title: 'Rapat Orang Tua', bg: 'bg-indigo-50 text-indigo-700' },
+                              { tag: 'Acara Khusus', title: 'STEM Expo Day', bg: 'bg-emerald-50 text-emerald-700' },
+                            ].map((ev) => (
+                              <div key={ev.title} className="rounded-lg border border-slate-200 p-2 space-y-0.5">
+                                <span className={`rounded-full px-1.5 py-0.5 text-[8px] font-bold ${ev.bg}`}>
+                                  {ev.tag}
+                                </span>
+                                <p className="text-[10px] font-bold text-slate-900 truncate">{ev.title}</p>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+
+                        <div className="sm:col-span-5 rounded-xl border border-slate-200 bg-white p-3 space-y-2">
+                          <p className="text-[11px] font-bold text-slate-800 flex items-center gap-1">
+                            <Megaphone className="w-3 h-3 text-indigo-600" />
+                            Pengumuman Sekolah
+                          </p>
+                          <div className="rounded-lg border border-indigo-200 bg-indigo-50/40 p-2.5 space-y-1">
+                            <span className="rounded-full bg-rose-50 px-1.5 py-0.5 text-[8px] font-bold text-rose-700">
+                              Penting • Pinned
+                            </span>
+                            <p className="text-[10px] font-bold text-slate-900">
+                              Pembagian Rapor &amp; Showcase
+                            </p>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  )}
                 </>
               )}
             </div>
@@ -793,6 +908,24 @@ export default function BuilderLivePreview({
                       >
                         Learning Journal
                       </button>
+                      {isInfoCalendarEnabled(enabledFeatures) && (
+                        <button
+                          type="button"
+                          onClick={() => setParentTab('info_calendar')}
+                          className={`px-2.5 py-1 rounded-md text-[10px] font-semibold transition ${
+                            parentTab === 'info_calendar'
+                              ? 'text-white shadow-xs'
+                              : 'text-slate-600'
+                          }`}
+                          style={
+                            parentTab === 'info_calendar'
+                              ? { backgroundColor: themeColor }
+                              : undefined
+                          }
+                        >
+                          Info &amp; Kalender
+                        </button>
+                      )}
                     </div>
                     <span className="hidden sm:inline-block rounded-lg border border-rose-200 bg-rose-50 px-2 py-1 text-[10px] font-semibold text-rose-700">
                       Keluar
@@ -862,6 +995,30 @@ export default function BuilderLivePreview({
                           </p>
                         </div>
                       </div>
+
+                      {/* Kartu Kehadiran & Rekap Semester */}
+                      {enabledFeatures?.daily_attendance !== false && (
+                        <div className="rounded-xl border border-slate-200 bg-white p-3.5 space-y-2.5">
+                          <div className="flex items-center justify-between">
+                            <span className="text-[11px] font-bold text-slate-900 flex items-center gap-1.5">
+                              <CalendarCheck2 className="w-3.5 h-3.5 text-indigo-600" />
+                              Kehadiran &amp; Rekap Semester
+                            </span>
+                            <span className="rounded-full bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[9px] font-bold text-emerald-700">
+                              Status Hari Ini: Hadir
+                            </span>
+                          </div>
+                          <p className="text-[10px] text-slate-600">
+                            Materi hari ini: Misi 4 — Merangkai Roda Gigi &amp; Energi Angin
+                          </p>
+                          <div className="grid grid-cols-4 gap-1.5 text-center text-[10px] font-bold">
+                            <div className="rounded-lg bg-emerald-50 text-emerald-800 py-1">Hadir: 18x</div>
+                            <div className="rounded-lg bg-sky-50 text-sky-800 py-1">Sakit: 2x</div>
+                            <div className="rounded-lg bg-amber-50 text-amber-800 py-1">Izin: 1x</div>
+                            <div className="rounded-lg bg-rose-50 text-rose-800 py-1">Alpha: 0x</div>
+                          </div>
+                        </div>
+                      )}
 
                       {/* 2 Kolom: Progress Summary & Learning Garden */}
                       <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
@@ -940,6 +1097,29 @@ export default function BuilderLivePreview({
                         </span>
                       </div>
                     </>
+                  ) : parentTab === 'info_calendar' ? (
+                    <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-3">
+                      <p className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
+                        <CalendarRange className="w-4 h-4 text-indigo-600" />
+                        Info &amp; Kalender Sekolah (View-Only)
+                      </p>
+                      <div className="rounded-lg border border-indigo-200 bg-indigo-50/40 p-3 space-y-1">
+                        <span className="rounded-full bg-rose-50 px-2 py-0.5 text-[9px] font-bold text-rose-700">
+                          Penting • Pinned
+                        </span>
+                        <p className="text-xs font-bold text-slate-900">
+                          Jadwal Pembagian Rapor &amp; STEM Showcase
+                        </p>
+                      </div>
+                      <div className="rounded-lg border border-slate-200 p-3 space-y-1">
+                        <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[9px] font-bold text-emerald-700">
+                          Acara Khusus
+                        </span>
+                        <p className="text-xs font-bold text-slate-900">
+                          STEM Expo Day — Akhir Semester
+                        </p>
+                      </div>
+                    </div>
                   ) : (
                     <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-3">
                       <div className="flex items-center gap-3 border-b border-slate-100 pb-3">

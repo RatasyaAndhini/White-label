@@ -5,6 +5,8 @@ import {
   ArrowRight,
   BookOpen,
   Calendar,
+  CalendarCheck2,
+  CalendarRange,
   ClipboardCheck,
   FileSpreadsheet,
   Globe,
@@ -17,6 +19,7 @@ import {
   Users,
 } from 'lucide-react';
 import { supabase, supabaseAuthCreator } from '../lib/supabase';
+import { isInfoCalendarEnabled } from '../constants/features';
 import { useLanguage } from '../context/LanguageContext';
 import SchoolLogo from '../components/SchoolLogo';
 import PasswordInput from '../components/PasswordInput';
@@ -24,7 +27,9 @@ import PortalDashboardTab from '../components/portal/PortalDashboardTab';
 import PortalCurriculumTab from '../components/portal/PortalCurriculumTab';
 import PortalLessonPlannerTab from '../components/portal/PortalLessonPlannerTab';
 import PortalObservationTab from '../components/portal/PortalObservationTab';
+import PortalDailyAttendanceTab from '../components/portal/PortalDailyAttendanceTab';
 import PortalLearningJournalTab from '../components/portal/PortalLearningJournalTab';
+import PortalInfoCalendarTab from '../components/portal/PortalInfoCalendarTab';
 import PortalManageAccountsTab from '../components/portal/PortalManageAccountsTab';
 import ParentPortalPage from './ParentPortalPage';
 
@@ -57,6 +62,10 @@ export default function SchoolPortalPage() {
   const [students, setStudents] = useState([]);
   const [observations, setObservations] = useState([]);
   const [journals, setJournals] = useState([]);
+  const [attendanceSessions, setAttendanceSessions] = useState([]);
+  const [attendanceRecords, setAttendanceRecords] = useState([]);
+  const [announcements, setAnnouncements] = useState([]);
+  const [calendarEvents, setCalendarEvents] = useState([]);
 
   const [loadingProject, setLoadingProject] = useState(true);
   const [loadingData, setLoadingData] = useState(false);
@@ -128,6 +137,10 @@ export default function SchoolPortalPage() {
       { data: studentsData },
       { data: obsData },
       { data: journalsData },
+      { data: sessData },
+      { data: recData },
+      { data: annData },
+      { data: calData },
     ] = await Promise.all([
       supabase
         .from('classes')
@@ -153,6 +166,26 @@ export default function SchoolPortalPage() {
         .from('learning_journals')
         .select('*')
         .eq('project_id', project.id),
+      supabase
+        .from('daily_attendance_sessions')
+        .select('*')
+        .eq('project_id', project.id)
+        .order('session_date', { ascending: false }),
+      supabase
+        .from('daily_attendance_records')
+        .select('*')
+        .eq('project_id', project.id)
+        .order('attendance_date', { ascending: false }),
+      supabase
+        .from('school_announcements')
+        .select('*')
+        .eq('project_id', project.id)
+        .order('published_at', { ascending: false }),
+      supabase
+        .from('academic_calendar_events')
+        .select('*')
+        .eq('project_id', project.id)
+        .order('event_date', { ascending: true }),
     ]);
 
     setClasses(classesData || []);
@@ -160,6 +193,10 @@ export default function SchoolPortalPage() {
     setStudents(studentsData || []);
     setObservations(obsData || []);
     setJournals(journalsData || []);
+    setAttendanceSessions(sessData || []);
+    setAttendanceRecords(recData || []);
+    setAnnouncements(annData || []);
+    setCalendarEvents(calData || []);
     setLoadingData(false);
   }, [project, schoolSession, normalizedRole]);
 
@@ -204,11 +241,25 @@ export default function SchoolPortalPage() {
         icon: ClipboardCheck,
       });
     }
+    if (features.daily_attendance !== false) {
+      tabs.push({
+        key: 'attendance',
+        label: t('tabAttendance'),
+        icon: CalendarCheck2,
+      });
+    }
     if (features.learning_journal !== false) {
       tabs.push({
         key: 'journal',
         label: t('tabJournal'),
         icon: FileSpreadsheet,
+      });
+    }
+    if (isInfoCalendarEnabled(features)) {
+      tabs.push({
+        key: 'info_calendar',
+        label: t('tabInfoCalendar'),
+        icon: CalendarRange,
       });
     }
     if (normalizedRole === 'ADMIN' && features.manage_accounts !== false) {
@@ -634,6 +685,35 @@ export default function SchoolPortalPage() {
           />
         )}
 
+        {activeTab === 'attendance' && (
+          <PortalDailyAttendanceTab
+            projectId={project.id}
+            themeColor={themeColor}
+            classes={classes}
+            students={students}
+            sessions={attendanceSessions}
+            records={attendanceRecords}
+            authorName={schoolSession.full_name}
+            onAttendanceSaved={(savedSession, savedRecs) => {
+              setAttendanceSessions((prev) => {
+                const exists = prev.some((s) => s.id === savedSession.id);
+                if (exists) {
+                  return prev.map((s) =>
+                    s.id === savedSession.id ? savedSession : s
+                  );
+                }
+                return [savedSession, ...prev];
+              });
+              setAttendanceRecords((prev) => {
+                const filtered = prev.filter(
+                  (r) => r.session_id !== savedSession.id
+                );
+                return [...savedRecs, ...filtered];
+              });
+            }}
+          />
+        )}
+
         {activeTab === 'journal' && (
           <PortalLearningJournalTab
             projectId={project.id}
@@ -656,6 +736,39 @@ export default function SchoolPortalPage() {
                 return [...prev, savedJ];
               });
             }}
+          />
+        )}
+
+        {activeTab === 'info_calendar' && (
+          <PortalInfoCalendarTab
+            projectId={project.id}
+            themeColor={themeColor}
+            announcements={announcements}
+            events={calendarEvents}
+            canEdit={normalizedRole === 'ADMIN'}
+            authorName={schoolSession.full_name}
+            onAnnouncementAdded={(item) =>
+              setAnnouncements((prev) => [item, ...prev])
+            }
+            onAnnouncementUpdated={(item) =>
+              setAnnouncements((prev) =>
+                prev.map((a) => (a.id === item.id ? item : a))
+              )
+            }
+            onAnnouncementDeleted={(id) =>
+              setAnnouncements((prev) => prev.filter((a) => a.id !== id))
+            }
+            onEventAdded={(ev) =>
+              setCalendarEvents((prev) => [...prev, ev])
+            }
+            onEventUpdated={(ev) =>
+              setCalendarEvents((prev) =>
+                prev.map((e) => (e.id === ev.id ? ev : e))
+              )
+            }
+            onEventDeleted={(id) =>
+              setCalendarEvents((prev) => prev.filter((e) => e.id !== id))
+            }
           />
         )}
 
