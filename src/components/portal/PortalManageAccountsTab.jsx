@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { supabase, supabaseAuthCreator } from '../../lib/supabase';
 import { useLanguage } from '../../context/LanguageContext';
+import { formatTitleCaseInput, toTitleCase } from '../../utils/text';
 import PasswordInput from '../PasswordInput';
 
 export default function PortalManageAccountsTab({
@@ -81,7 +82,8 @@ export default function PortalManageAccountsTab({
     e.preventDefault();
     setFormError('');
 
-    if (!fullName.trim() || !email.trim()) {
+    const formattedName = toTitleCase(fullName);
+    if (!formattedName || !email.trim()) {
       setFormError('Nama dan email wajib diisi.');
       return;
     }
@@ -95,7 +97,7 @@ export default function PortalManageAccountsTab({
     if (editingAccount) {
       // UPDATE account in school_accounts
       const updatePayload = {
-        full_name: fullName.trim(),
+        full_name: formattedName,
         email: email.trim(),
         role,
         assigned_class_id: role === 'ADMIN' ? null : assignedClassId || null,
@@ -134,7 +136,7 @@ export default function PortalManageAccountsTab({
         password,
         options: {
           data: {
-            full_name: fullName.trim(),
+            full_name: formattedName,
             school_role: role,
             project_id: projectId,
           },
@@ -150,7 +152,7 @@ export default function PortalManageAccountsTab({
     const insertPayload = {
       project_id: projectId,
       auth_user_id: authData?.user?.id || null,
-      full_name: fullName.trim(),
+      full_name: formattedName,
       email: email.trim(),
       password,
       role,
@@ -346,7 +348,8 @@ export default function PortalManageAccountsTab({
                 type="text"
                 required
                 value={fullName}
-                onChange={(e) => setFullName(e.target.value)}
+                onChange={(e) => setFullName(formatTitleCaseInput(e.target.value))}
+                onBlur={() => setFullName((prev) => toTitleCase(prev))}
                 placeholder="Nama lengkap..."
                 className="w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm"
               />

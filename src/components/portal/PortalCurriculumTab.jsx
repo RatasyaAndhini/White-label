@@ -2,73 +2,36 @@ import { useMemo, useState } from 'react';
 import {
   AlertCircle,
   BookOpen,
+  ExternalLink,
+  Film,
   GraduationCap,
   Loader2,
+  Pencil,
   Plus,
+  Presentation,
+  Save,
   Search,
   Trash2,
   X,
 } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
 import { useLanguage } from '../../context/LanguageContext';
-
-const INITIAL_UNITS = [
-  {
-    id: 'cu-1',
-    mission: 'Misi 1',
-    term: 'Odd',
-    title: 'Exploring Shapes, Balance & Simple Towers',
-    summary:
-      'Siswa mengenal prinsip keseimbangan dan struktur dasar melalui eksperimen menara balok STEM.',
-  },
-  {
-    id: 'cu-2',
-    mission: 'Misi 2',
-    term: 'Even',
-    title: 'Push, Pull & Motion Ramp Discovery',
-    summary:
-      'Mengamati pengaruh kemiringan lintasan terhadap kecepatan gerak benda secara kolaboratif.',
-  },
-  {
-    id: 'cu-3',
-    mission: 'Misi 3',
-    term: 'Odd',
-    title: 'Simple Machines: Levers & Gear Ratios',
-    summary:
-      'Membangun mekanisme pengungkit dan roda gigi sederhana untuk menyelesaikan tantangan angkat beban.',
-  },
-  {
-    id: 'cu-4',
-    mission: 'Misi 4',
-    term: 'Even',
-    title: 'Energy Transfer & Wind-Powered Cart',
-    summary:
-      'Merancang kendaraan bertenaga angin dan mengukur jarak tempuh menggunakan lembar observasi.',
-  },
-  {
-    id: 'cu-5',
-    mission: 'Misi 5',
-    term: 'Odd',
-    title: 'Smart Sensor & Logic Sequencing',
-    summary:
-      'Pengenalan logika sebab-akibat berbasis sensor jarak dan pengondisian otomatis.',
-  },
-  {
-    id: 'cu-6',
-    mission: 'Misi 6',
-    term: 'Even',
-    title: 'Eco-City Prototype & Engineering Pitch',
-    summary:
-      'Proyek akhir merancang kota ramah lingkungan lengkap dengan presentasi solusi tim.',
-  },
-];
+import { formatTitleCaseInput, toTitleCase } from '../../utils/text';
+import {
+  getCanvaEmbedUrl,
+  getGoogleDriveVideoEmbedUrl,
+} from '../../utils/embed';
 
 export default function PortalCurriculumTab({
   projectId,
   themeColor,
   classes,
+  missions = [],
+  canEditMissions = true,
   onClassAdded,
   onClassDeleted,
+  onMissionAdded,
+  onMissionUpdated,
 }) {
   const { t } = useLanguage();
 
@@ -78,31 +41,47 @@ export default function PortalCurriculumTab({
   const [addingClass, setAddingClass] = useState(false);
   const [classError, setClassError] = useState('');
 
-  // Curriculum Units state
-  const [units, setUnits] = useState(INITIAL_UNITS);
+  // Curriculum Missions filter & add modal
   const [termFilter, setTermFilter] = useState('ALL');
   const [searchQuery, setSearchQuery] = useState('');
 
-  const [showModal, setShowModal] = useState(false);
+  const [showAddModal, setShowAddModal] = useState(false);
   const [newTitle, setNewTitle] = useState('');
-  const [newMission, setNewMission] = useState('Misi 7');
-  const [newTerm, setNewTerm] = useState('Odd');
+  const [newMissionNum, setNewMissionNum] = useState('Misi 4');
+  const [newSemester, setNewSemester] = useState('Ganjil');
   const [newSummary, setNewSummary] = useState('');
+  const [newCanvaUrl, setNewCanvaUrl] = useState('');
+  const [newDriveVideoUrl, setNewDriveVideoUrl] = useState('');
+  const [addingMission, setAddingMission] = useState(false);
 
-  const filteredUnits = useMemo(() => {
-    return units.filter((u) => {
-      const matchTerm = termFilter === 'ALL' || u.term === termFilter;
+  // Mission Detail Pop-Up & Edit state
+  const [selectedMission, setSelectedMission] = useState(null);
+  const [isEditingMission, setIsEditingMission] = useState(false);
+  const [editTitle, setEditTitle] = useState('');
+  const [editSemester, setEditSemester] = useState('Ganjil');
+  const [editDesc, setEditDesc] = useState('');
+  const [editCanvaUrl, setEditCanvaUrl] = useState('');
+  const [editDriveVideoUrl, setEditDriveVideoUrl] = useState('');
+  const [savingEdit, setSavingEdit] = useState(false);
+  const [editError, setEditError] = useState('');
+
+  const filteredMissions = useMemo(() => {
+    return missions.filter((m) => {
+      const matchTerm = termFilter === 'ALL' || m.semester === termFilter;
       const matchSearch =
-        u.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        u.mission.toLowerCase().includes(searchQuery.toLowerCase());
+        (m.title || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
+        (m.mission_number || '')
+          .toLowerCase()
+          .includes(searchQuery.toLowerCase());
       return matchTerm && matchSearch;
     });
-  }, [units, termFilter, searchQuery]);
+  }, [missions, termFilter, searchQuery]);
 
   const handleAddClass = async (e) => {
     e.preventDefault();
     setClassError('');
-    if (!className.trim()) {
+    const formattedClassName = toTitleCase(className);
+    if (!formattedClassName) {
       setClassError('Nama kelas wajib diisi.');
       return;
     }
@@ -110,7 +89,7 @@ export default function PortalCurriculumTab({
     setAddingClass(true);
     const payload = {
       project_id: projectId,
-      class_name: className.trim(),
+      class_name: formattedClassName,
       description: classDesc.trim(),
     };
 
@@ -124,10 +103,9 @@ export default function PortalCurriculumTab({
 
     if (error) {
       if (error.code === '23505') {
-        setClassError(`Kelas "${className.trim()}" sudah ada.`);
+        setClassError(`Kelas "${formattedClassName}" sudah ada.`);
         return;
       }
-      // Fallback jika dibuka dalam mode preview lokal tanpa session staff
       onClassAdded({
         ...payload,
         id: `local-cls-${Date.now()}`,
@@ -148,24 +126,104 @@ export default function PortalCurriculumTab({
     onClassDeleted(clsId);
   };
 
-  const handleAddUnit = (e) => {
+  const handleAddMission = async (e) => {
     e.preventDefault();
     if (!newTitle.trim()) return;
-    setUnits((prev) => [
-      {
-        id: `cu-${Date.now()}`,
-        mission: newMission.trim() || 'Misi Baru',
-        term: newTerm,
-        title: newTitle.trim(),
-        summary:
-          newSummary.trim() ||
-          'Unit kurikulum STEM interaktif berbasis proyek dan eksplorasi.',
-      },
-      ...prev,
-    ]);
+    setAddingMission(true);
+
+    const payload = {
+      project_id: projectId,
+      mission_number: newMissionNum.trim() || `Misi ${missions.length + 1}`,
+      semester: newSemester,
+      title: newTitle.trim(),
+      description:
+        newSummary.trim() ||
+        'Unit kurikulum STEM interaktif berbasis proyek dan eksplorasi.',
+      canva_url: newCanvaUrl.trim(),
+      drive_video_url: newDriveVideoUrl.trim(),
+    };
+
+    const { data, error } = await supabase
+      .from('curriculum_missions')
+      .insert(payload)
+      .select()
+      .single();
+
+    setAddingMission(false);
+
+    onMissionAdded?.(
+      !error && data
+        ? data
+        : {
+            ...payload,
+            id: `local-mis-${Date.now()}`,
+            created_at: new Date().toISOString(),
+          }
+    );
+
     setNewTitle('');
     setNewSummary('');
-    setShowModal(false);
+    setNewCanvaUrl('');
+    setNewDriveVideoUrl('');
+    setShowAddModal(false);
+  };
+
+  const openMissionDetail = (mission) => {
+    setSelectedMission(mission);
+    setIsEditingMission(false);
+    setEditError('');
+  };
+
+  const startEditMission = () => {
+    if (!selectedMission) return;
+    setEditTitle(selectedMission.title || '');
+    setEditSemester(selectedMission.semester || 'Ganjil');
+    setEditDesc(selectedMission.description || '');
+    setEditCanvaUrl(selectedMission.canva_url || '');
+    setEditDriveVideoUrl(selectedMission.drive_video_url || '');
+    setEditError('');
+    setIsEditingMission(true);
+  };
+
+  const handleSaveMissionEdit = async (e) => {
+    e.preventDefault();
+    if (!selectedMission || !editTitle.trim()) {
+      setEditError('Judul misi wajib diisi.');
+      return;
+    }
+    setSavingEdit(true);
+    setEditError('');
+
+    const updatePayload = {
+      title: editTitle.trim(),
+      semester: editSemester,
+      description: editDesc.trim(),
+      canva_url: editCanvaUrl.trim(),
+      drive_video_url: editDriveVideoUrl.trim(),
+    };
+
+    let updatedRecord = null;
+    if (!String(selectedMission.id).startsWith('local-')) {
+      const { data, error } = await supabase
+        .from('curriculum_missions')
+        .update(updatePayload)
+        .eq('id', selectedMission.id)
+        .select()
+        .single();
+      if (error) {
+        setSavingEdit(false);
+        setEditError(error.message);
+        return;
+      }
+      updatedRecord = data;
+    } else {
+      updatedRecord = { ...selectedMission, ...updatePayload };
+    }
+
+    setSavingEdit(false);
+    setSelectedMission(updatedRecord);
+    setIsEditingMission(false);
+    onMissionUpdated?.(updatedRecord);
   };
 
   return (
@@ -176,15 +234,17 @@ export default function PortalCurriculumTab({
           <p className="text-sm text-slate-500 mt-0.5">{t('currSubtitle')}</p>
         </div>
 
-        <button
-          type="button"
-          onClick={() => setShowModal(true)}
-          className="inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-semibold text-white shadow-xs hover:opacity-95 transition shrink-0"
-          style={{ backgroundColor: themeColor }}
-        >
-          <Plus className="w-4 h-4" />
-          {t('addUnitBtn')}
-        </button>
+        {canEditMissions && (
+          <button
+            type="button"
+            onClick={() => setShowAddModal(true)}
+            className="inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-semibold text-white shadow-xs hover:opacity-95 transition shrink-0"
+            style={{ backgroundColor: themeColor }}
+          >
+            <Plus className="w-4 h-4" />
+            {t('addUnitBtn')}
+          </button>
+        )}
       </div>
 
       {/* Seksi Input Kelas (Add Class) — Sinkron langsung ke Dropdown Header */}
@@ -215,7 +275,8 @@ export default function PortalCurriculumTab({
               type="text"
               required
               value={className}
-              onChange={(e) => setClassName(e.target.value)}
+              onChange={(e) => setClassName(formatTitleCaseInput(e.target.value))}
+              onBlur={() => setClassName((prev) => toTitleCase(prev))}
               placeholder={t('classNamePlaceholder')}
               className="w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm focus:border-indigo-500 focus:outline-none"
             />
@@ -291,7 +352,7 @@ export default function PortalCurriculumTab({
         </div>
       </div>
 
-      {/* Search & All/Odd/Even Filter (Tanpa filter Level 0-3) */}
+      {/* Search & Filter Semester (Semua / Ganjil / Genap) */}
       <div className="rounded-2xl border border-slate-200 bg-white p-4 flex flex-col sm:flex-row gap-3 items-stretch sm:items-center justify-between">
         <div className="relative flex-1">
           <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
@@ -307,8 +368,8 @@ export default function PortalCurriculumTab({
         <div className="inline-flex rounded-xl bg-slate-100 p-1 shrink-0">
           {[
             { key: 'ALL', label: t('allTerms') },
-            { key: 'Odd', label: t('oddTerm') },
-            { key: 'Even', label: t('evenTerm') },
+            { key: 'Ganjil', label: t('oddTerm') },
+            { key: 'Genap', label: t('evenTerm') },
           ].map((item) => (
             <button
               key={item.key}
@@ -326,12 +387,14 @@ export default function PortalCurriculumTab({
         </div>
       </div>
 
-      {/* Learning Pathway Grid */}
+      {/* Grid Kartu Misi (Klik untuk Buka Pop-Up Detail + Embed Canva & Drive) */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-        {filteredUnits.map((unit) => (
-          <div
+        {filteredMissions.map((unit) => (
+          <button
             key={unit.id}
-            className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs hover:shadow-md transition flex flex-col justify-between space-y-4"
+            type="button"
+            onClick={() => openMissionDetail(unit)}
+            className="text-left rounded-2xl border border-slate-200 bg-white p-5 shadow-xs hover:shadow-md hover:border-indigo-300 transition flex flex-col justify-between space-y-4"
           >
             <div>
               <div className="flex items-center justify-between gap-2 mb-3">
@@ -339,10 +402,10 @@ export default function PortalCurriculumTab({
                   className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-semibold text-white"
                   style={{ backgroundColor: themeColor }}
                 >
-                  {unit.mission}
+                  {unit.mission_number}
                 </span>
                 <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600">
-                  {unit.term === 'Odd' ? t('oddTerm') : t('evenTerm')}
+                  {unit.semester}
                 </span>
               </div>
 
@@ -352,30 +415,287 @@ export default function PortalCurriculumTab({
               <h3 className="mt-1 text-base font-bold text-slate-900">
                 {unit.title}
               </h3>
-              <p className="mt-2 text-xs text-slate-500 leading-relaxed">
-                {unit.summary}
+              <p className="mt-2 text-xs text-slate-500 leading-relaxed line-clamp-3">
+                {unit.description}
               </p>
             </div>
 
-            <div className="pt-3 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
-              <span className="inline-flex items-center gap-1.5 font-medium text-slate-700">
-                <BookOpen className="w-3.5 h-3.5 text-indigo-600" />
-                Hands-on STEM Kit
-              </span>
+            <div className="pt-3 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500 w-full">
+              <div className="flex items-center gap-2">
+                {unit.canva_url && (
+                  <span className="inline-flex items-center gap-1 rounded bg-sky-50 px-1.5 py-0.5 text-[10px] font-semibold text-sky-700">
+                    <Presentation className="w-3 h-3" />
+                    PPT
+                  </span>
+                )}
+                {unit.drive_video_url && (
+                  <span className="inline-flex items-center gap-1 rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700">
+                    <Film className="w-3 h-3" />
+                    Video
+                  </span>
+                )}
+                {!unit.canva_url && !unit.drive_video_url && (
+                  <span className="inline-flex items-center gap-1 font-medium text-slate-600">
+                    <BookOpen className="w-3.5 h-3.5 text-indigo-600" />
+                    Detail Misi
+                  </span>
+                )}
+              </div>
               <span className="font-semibold" style={{ color: themeColor }}>
-                45–60 min
+                Buka Misi →
               </span>
             </div>
-          </div>
+          </button>
         ))}
       </div>
 
-      {/* Modal Add Curriculum Unit */}
-      {showModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
+      {/* POP-UP MODAL DETAIL MISI (+ EMBED PPT CANVA & VIDEO DRIVE + EDIT MISI) */}
+      {selectedMission && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4 overflow-y-auto">
+          <div className="w-full max-w-4xl rounded-2xl bg-white shadow-2xl border border-slate-200 overflow-hidden my-6 flex flex-col max-h-[90vh]">
+            {/* Modal Header */}
+            <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between gap-4 shrink-0 bg-white">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <span
+                  className="rounded-full px-3 py-1 text-xs font-bold text-white shrink-0"
+                  style={{ backgroundColor: themeColor }}
+                >
+                  {selectedMission.mission_number}
+                </span>
+                <span className="rounded-md bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-700 shrink-0">
+                  Semester {selectedMission.semester}
+                </span>
+                <h3 className="text-base sm:text-lg font-bold text-slate-900 truncate">
+                  {selectedMission.title}
+                </h3>
+              </div>
+
+              <div className="flex items-center gap-2 shrink-0">
+                {canEditMissions && !isEditingMission && (
+                  <button
+                    type="button"
+                    onClick={startEditMission}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                  >
+                    <Pencil className="w-3.5 h-3.5 text-indigo-600" />
+                    Edit Misi
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setSelectedMission(null)}
+                  className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+            </div>
+
+            {/* Modal Body */}
+            <div className="flex-1 overflow-y-auto p-6 space-y-6">
+              {isEditingMission ? (
+                <form onSubmit={handleSaveMissionEdit} className="space-y-4">
+                  {editError && (
+                    <div className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-700 flex items-center gap-2">
+                      <AlertCircle className="w-4 h-4 shrink-0" />
+                      <span>{editError}</span>
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                    <div className="sm:col-span-2">
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">
+                        Judul Misi
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        value={editTitle}
+                        onChange={(e) => setEditTitle(e.target.value)}
+                        className="w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">
+                        Semester
+                      </label>
+                      <select
+                        value={editSemester}
+                        onChange={(e) => setEditSemester(e.target.value)}
+                        className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
+                      >
+                        <option value="Ganjil">Ganjil</option>
+                        <option value="Genap">Genap</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Penjelasan Materi / Misi
+                    </label>
+                    <textarea
+                      rows={3}
+                      value={editDesc}
+                      onChange={(e) => setEditDesc(e.target.value)}
+                      className="w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm"
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">
+                        Link PPT Canva (View/Edit URL)
+                      </label>
+                      <input
+                        type="url"
+                        value={editCanvaUrl}
+                        onChange={(e) => setEditCanvaUrl(e.target.value)}
+                        placeholder="https://www.canva.com/design/.../view"
+                        className="w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">
+                        Link Video Pembelajaran (Google Drive)
+                      </label>
+                      <input
+                        type="url"
+                        value={editDriveVideoUrl}
+                        onChange={(e) => setEditDriveVideoUrl(e.target.value)}
+                        placeholder="https://drive.google.com/file/d/.../view"
+                        className="w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="flex justify-end gap-2 pt-2">
+                    <button
+                      type="button"
+                      onClick={() => setIsEditingMission(false)}
+                      className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-700"
+                    >
+                      Batal
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={savingEdit}
+                      className="inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold text-white"
+                      style={{ backgroundColor: themeColor }}
+                    >
+                      {savingEdit ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Save className="w-3.5 h-3.5" />
+                      )}
+                      Simpan Perubahan
+                    </button>
+                  </div>
+                </form>
+              ) : (
+                <>
+                  {/* 1. Penjelasan Lengkap Materi/Misi */}
+                  <div className="rounded-xl bg-slate-50 border border-slate-200 p-4">
+                    <p className="text-xs font-bold uppercase tracking-wider text-slate-400 mb-1.5">
+                      Penjelasan Materi &amp; Tujuan Misi
+                    </p>
+                    <p className="text-sm text-slate-700 leading-relaxed">
+                      {selectedMission.description ||
+                        'Belum ada penjelasan materi.'}
+                    </p>
+                  </div>
+
+                  {/* 2. Materi PPT Canva (Embed Iframe + Buka di Canva) */}
+                  <div className="space-y-3">
+                    <div className="flex items-center justify-between">
+                      <h4 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                        <Presentation className="w-4 h-4 text-sky-600" />
+                        Materi Presentasi (Canva PPT)
+                      </h4>
+                      {selectedMission.canva_url && (
+                        <a
+                          href={selectedMission.canva_url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                        >
+                          Buka di Canva
+                          <ExternalLink className="w-3.5 h-3.5" />
+                        </a>
+                      )}
+                    </div>
+
+                    {selectedMission.canva_url ? (
+                      <div className="aspect-video w-full rounded-xl overflow-hidden border border-slate-200 bg-slate-100">
+                        <iframe
+                          src={getCanvaEmbedUrl(selectedMission.canva_url)}
+                          title={`Canva PPT ${selectedMission.title}`}
+                          className="w-full h-full border-0"
+                          allowFullScreen
+                        />
+                      </div>
+                    ) : (
+                      <div className="rounded-xl border border-dashed border-slate-300 p-6 text-center text-xs text-slate-500">
+                        Link PPT Canva belum ditambahkan.{' '}
+                        {canEditMissions &&
+                          'Klik "Edit Misi" di kanan atas untuk menambahkan link Canva.'}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* 3. Video Pembelajaran Google Drive (Embed Iframe /preview + Buka Video di Drive) */}
+                  <div className="space-y-3">
+                    <div className="flex items-center justify-between">
+                      <h4 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                        <Film className="w-4 h-4 text-emerald-600" />
+                        Video Pembelajaran (Google Drive)
+                      </h4>
+                      {selectedMission.drive_video_url && (
+                        <a
+                          href={selectedMission.drive_video_url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                        >
+                          Buka Video di Drive
+                          <ExternalLink className="w-3.5 h-3.5" />
+                        </a>
+                      )}
+                    </div>
+
+                    {selectedMission.drive_video_url ? (
+                      <div className="aspect-video w-full rounded-xl overflow-hidden border border-slate-200 bg-slate-900">
+                        <iframe
+                          src={getGoogleDriveVideoEmbedUrl(
+                            selectedMission.drive_video_url
+                          )}
+                          title={`Video ${selectedMission.title}`}
+                          className="w-full h-full border-0"
+                          allow="autoplay; encrypted-media"
+                          allowFullScreen
+                        />
+                      </div>
+                    ) : (
+                      <div className="rounded-xl border border-dashed border-slate-300 p-6 text-center text-xs text-slate-500">
+                        Link Video Google Drive belum ditambahkan.{' '}
+                        {canEditMissions &&
+                          'Klik "Edit Misi" di kanan atas untuk menambahkan link Video Drive.'}
+                      </div>
+                    )}
+                  </div>
+                </>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Add Curriculum Mission */}
+      {showAddModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 overflow-y-auto">
           <form
-            onSubmit={handleAddUnit}
-            className="w-full max-w-lg rounded-2xl bg-white p-6 shadow-xl space-y-4"
+            onSubmit={handleAddMission}
+            className="w-full max-w-lg rounded-2xl bg-white p-6 shadow-xl space-y-4 my-8"
           >
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <h3 className="text-base font-bold text-slate-900">
@@ -383,7 +703,7 @@ export default function PortalCurriculumTab({
               </h3>
               <button
                 type="button"
-                onClick={() => setShowModal(false)}
+                onClick={() => setShowAddModal(false)}
                 className="p-1 rounded-lg text-slate-400 hover:bg-slate-100"
               >
                 <X className="w-4 h-4" />
@@ -393,12 +713,13 @@ export default function PortalCurriculumTab({
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Misi
+                  Nomor Misi
                 </label>
                 <input
                   type="text"
-                  value={newMission}
-                  onChange={(e) => setNewMission(e.target.value)}
+                  value={newMissionNum}
+                  onChange={(e) => setNewMissionNum(e.target.value)}
+                  placeholder="Misi 4"
                   className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
                 />
               </div>
@@ -407,12 +728,12 @@ export default function PortalCurriculumTab({
                   Semester
                 </label>
                 <select
-                  value={newTerm}
-                  onChange={(e) => setNewTerm(e.target.value)}
+                  value={newSemester}
+                  onChange={(e) => setNewSemester(e.target.value)}
                   className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
                 >
-                  <option value="Odd">{t('oddTerm')}</option>
-                  <option value="Even">{t('evenTerm')}</option>
+                  <option value="Ganjil">{t('oddTerm')}</option>
+                  <option value="Genap">{t('evenTerm')}</option>
                 </select>
               </div>
             </div>
@@ -444,20 +765,51 @@ export default function PortalCurriculumTab({
               />
             </div>
 
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Link PPT Canva (Opsional)
+                </label>
+                <input
+                  type="url"
+                  value={newCanvaUrl}
+                  onChange={(e) => setNewCanvaUrl(e.target.value)}
+                  placeholder="https://www.canva.com/design/..."
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Link Video Drive (Opsional)
+                </label>
+                <input
+                  type="url"
+                  value={newDriveVideoUrl}
+                  onChange={(e) => setNewDriveVideoUrl(e.target.value)}
+                  placeholder="https://drive.google.com/file/d/..."
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
+                />
+              </div>
+            </div>
+
             <div className="flex justify-end gap-2 pt-2">
               <button
                 type="button"
-                onClick={() => setShowModal(false)}
+                onClick={() => setShowAddModal(false)}
                 className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-700"
               >
                 {t('cancel')}
               </button>
               <button
                 type="submit"
-                className="rounded-xl px-4 py-2 text-xs font-semibold text-white"
+                disabled={addingMission}
+                className="inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold text-white"
                 style={{ backgroundColor: themeColor }}
               >
-                Simpan Unit
+                {addingMission && (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                )}
+                Simpan Misi
               </button>
             </div>
           </form>

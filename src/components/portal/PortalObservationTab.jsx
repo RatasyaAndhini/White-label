@@ -23,6 +23,12 @@ import {
   MISSION_OPTIONS,
 } from '../../constants/features';
 import { useLanguage } from '../../context/LanguageContext';
+import {
+  getLocalDateString,
+  getObservationDateString,
+  isWorkday,
+} from '../../utils/date';
+import { formatTitleCaseInput, toTitleCase } from '../../utils/text';
 import AttendanceDonutChart from '../AttendanceDonutChart';
 import PasswordInput from '../PasswordInput';
 
@@ -74,7 +80,28 @@ export default function PortalObservationTab({
     }
   }, [classes, selectedClassId]);
 
-  const observationByStudent = useMemo(() => {
+  const todayStr = getLocalDateString();
+  const workday = isWorkday();
+
+  // Observasi khusus HARI INI (reset otomatis setiap hari baru Senin-Jumat)
+  const todayObservationByStudent = useMemo(() => {
+    const map = {};
+    for (const obs of observations) {
+      if (getObservationDateString(obs) !== todayStr) continue;
+      const existing = map[obs.student_id];
+      if (
+        !existing ||
+        new Date(obs.updated_at).getTime() >
+          new Date(existing.updated_at).getTime()
+      ) {
+        map[obs.student_id] = obs;
+      }
+    }
+    return map;
+  }, [observations, todayStr]);
+
+  // Observasi terakhir (untuk referensi misi/riwayat sebelumnya)
+  const latestObservationByStudent = useMemo(() => {
     const map = {};
     for (const obs of observations) {
       const existing = map[obs.student_id];
@@ -96,14 +123,15 @@ export default function PortalObservationTab({
   }, [students, selectedClass]);
 
   const openObserveModal = (student) => {
-    const obs = observationByStudent[student.id];
+    const todayObs = todayObservationByStudent[student.id];
+    const latestObs = latestObservationByStudent[student.id];
     setObsError('');
     setObserveStudent(student);
-    setAttendanceStatus(obs?.attendance_status || 'Hadir');
-    setMissionName(obs?.mission_name || 'Misi 1');
-    setObservationNotes(obs?.observation_notes || '');
-    setGdriveUrl(obs?.gdrive_photo_url || '');
-    setIsPublished(Boolean(obs?.is_published_to_parent));
+    setAttendanceStatus(todayObs?.attendance_status || 'Hadir');
+    setMissionName(todayObs?.mission_name || latestObs?.mission_name || 'Misi 1');
+    setObservationNotes(todayObs?.observation_notes || '');
+    setGdriveUrl(todayObs?.gdrive_photo_url || '');
+    setIsPublished(Boolean(todayObs?.is_published_to_parent));
   };
 
   useEffect(() => {
@@ -119,21 +147,21 @@ export default function PortalObservationTab({
 
   const filteredStudents = useMemo(() => {
     return classStudents.filter((student) => {
-      const obs = observationByStudent[student.id];
-      const hasNotes = Boolean(obs?.observation_notes?.trim());
+      const todayObs = todayObservationByStudent[student.id];
+      const hasTodayNotes = Boolean(todayObs?.observation_notes?.trim());
       const matchSearch = student.student_name
         .toLowerCase()
         .includes(searchQuery.trim().toLowerCase());
       const matchMode =
         filterMode === 'ALL' ||
-        (filterMode === 'NEED' && !hasNotes) ||
-        (filterMode === 'TRACK' && hasNotes);
+        (filterMode === 'NEED' && !hasTodayNotes) ||
+        (filterMode === 'TRACK' && hasTodayNotes);
       return matchSearch && matchMode;
     });
-  }, [classStudents, observationByStudent, searchQuery, filterMode]);
+  }, [classStudents, todayObservationByStudent, searchQuery, filterMode]);
 
   const notesLoggedCount = classStudents.filter((s) =>
-    Boolean(observationByStudent[s.id]?.observation_notes?.trim())
+    Boolean(todayObservationByStudent[s.id]?.observation_notes?.trim())
   ).length;
   const needObsCount = classStudents.length - notesLoggedCount;
 
@@ -142,13 +170,13 @@ export default function PortalObservationTab({
     let excused = 0;
     let sick = 0;
     for (const s of classStudents) {
-      const status = observationByStudent[s.id]?.attendance_status;
+      const status = todayObservationByStudent[s.id]?.attendance_status;
       if (status === 'Hadir') present += 1;
       else if (status === 'Izin') excused += 1;
       else if (status === 'Sakit') sick += 1;
     }
     return { present, excused, sick };
-  }, [classStudents, observationByStudent]);
+  }, [classStudents, todayObservationByStudent]);
 
   const handleSaveObservation = async (e) => {
     e.preventDefault();
@@ -163,10 +191,11 @@ export default function PortalObservationTab({
     }
 
     setSavingObs(true);
-    const existing = observationByStudent[observeStudent.id];
+    const existingToday = todayObservationByStudent[observeStudent.id];
     const payload = {
       project_id: projectId,
       student_id: observeStudent.id,
+      observation_date: todayStr,
       mission_name: missionName,
       attendance_status: attendanceStatus,
       observation_notes: observationNotes.trim(),
@@ -175,11 +204,11 @@ export default function PortalObservationTab({
     };
 
     let savedRecord = null;
-    if (existing && !String(existing.id).startsWith('local-')) {
+    if (existingToday && !String(existingToday.id).startsWith('local-')) {
       const { data, error } = await supabase
         .from('student_observations')
         .update(payload)
-        .eq('id', existing.id)
+        .eq('id', existingToday.id)
         .select()
         .single();
       if (!error && data) savedRecord = data;
@@ -195,7 +224,7 @@ export default function PortalObservationTab({
     if (!savedRecord) {
       savedRecord = {
         ...payload,
-        id: existing?.id || `local-obs-${Date.now()}`,
+        id: existingToday?.id || `local-obs-${Date.now()}`,
         updated_at: new Date().toISOString(),
       };
     }
@@ -210,7 +239,9 @@ export default function PortalObservationTab({
     e.preventDefault();
     setAddChildError('');
 
-    if (!childName.trim() || !parentName.trim() || !parentEmail.trim()) {
+    const formattedChildName = toTitleCase(childName);
+    const formattedParentName = toTitleCase(parentName);
+    if (!formattedChildName || !formattedParentName || !parentEmail.trim()) {
       setAddChildError('Nama anak, nama orang tua, dan email orang tua wajib diisi.');
       return;
     }
@@ -221,7 +252,9 @@ export default function PortalObservationTab({
     }
 
     const chosenClass = classes.find((c) => c.id === selectedClassId);
-    const finalClassName = chosenClass?.class_name || fallbackClassName.trim() || 'Explorer A';
+    const finalClassName = toTitleCase(
+      chosenClass?.class_name || fallbackClassName || 'Explorer A'
+    );
     const finalClassId = chosenClass?.id && !String(chosenClass.id).startsWith('local-')
       ? chosenClass.id
       : null;
@@ -236,7 +269,7 @@ export default function PortalObservationTab({
           password: parentPassword,
           options: {
             data: {
-              full_name: parentName.trim(),
+              full_name: formattedParentName,
               school_role: 'PARENT',
               project_id: projectId,
             },
@@ -266,7 +299,7 @@ export default function PortalObservationTab({
           .insert({
             project_id: projectId,
             auth_user_id: parentAuthUserId,
-            full_name: parentName.trim(),
+            full_name: formattedParentName,
             email: parentEmail.trim(),
             password: parentPassword,
             role: 'PARENT',
@@ -287,7 +320,7 @@ export default function PortalObservationTab({
         .insert({
           project_id: projectId,
           class_id: finalClassId,
-          student_name: childName.trim(),
+          student_name: formattedChildName,
           class_name: finalClassName,
         })
         .select()
@@ -325,6 +358,15 @@ export default function PortalObservationTab({
 
   return (
     <div className="space-y-6">
+      {!workday && (
+        <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-800 flex items-center gap-2.5">
+          <Clock className="w-4 h-4 text-amber-600 shrink-0" />
+          <span>
+            Hari ini adalah akhir pekan (Sabtu/Minggu) — di luar jadwal observasi reguler (Senin–Jumat). Anda tetap dapat melihat riwayat atau melakukan observasi manual jika diperlukan.
+          </span>
+        </div>
+      )}
+
       {/* Top Summary Row + Attendance Donut */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
         <div className="lg:col-span-7 grid grid-cols-1 sm:grid-cols-3 gap-4">
@@ -428,7 +470,8 @@ export default function PortalObservationTab({
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           {filteredStudents.map((student) => {
-            const obs = observationByStudent[student.id];
+            const obs = todayObservationByStudent[student.id];
+            const latestObs = latestObservationByStudent[student.id];
             const hasNotes = Boolean(obs?.observation_notes?.trim());
             const hasGdrive = Boolean(obs?.gdrive_photo_url?.trim());
 
@@ -462,7 +505,7 @@ export default function PortalObservationTab({
 
                   <div className="mt-3 flex flex-wrap items-center gap-1.5">
                     <span className="rounded-md bg-indigo-50 px-2 py-0.5 text-[11px] font-semibold text-indigo-700">
-                      {obs?.mission_name || t('noMissionYet')}
+                      {obs?.mission_name || latestObs?.mission_name || t('noMissionYet')}
                     </span>
                     <span
                       className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-medium ${
@@ -706,7 +749,9 @@ export default function PortalObservationTab({
             </div>
 
             {(() => {
-              const obs = observationByStudent[previewStudent.id];
+              const obs =
+                todayObservationByStudent[previewStudent.id] ||
+                latestObservationByStudent[previewStudent.id];
               if (!obs) {
                 return (
                   <p className="text-sm text-slate-500">
@@ -790,7 +835,10 @@ export default function PortalObservationTab({
                   type="text"
                   required
                   value={childName}
-                  onChange={(e) => setChildName(e.target.value)}
+                  onChange={(e) =>
+                    setChildName(formatTitleCaseInput(e.target.value))
+                  }
+                  onBlur={() => setChildName((prev) => toTitleCase(prev))}
                   placeholder="Contoh: Nadia Azzahra"
                   className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm"
                 />
@@ -845,7 +893,10 @@ export default function PortalObservationTab({
                   type="text"
                   required
                   value={parentName}
-                  onChange={(e) => setParentName(e.target.value)}
+                  onChange={(e) =>
+                    setParentName(formatTitleCaseInput(e.target.value))
+                  }
+                  onBlur={() => setParentName((prev) => toTitleCase(prev))}
                   placeholder="Contoh: Ibu Rina (Wali Nadia)"
                   className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm"
                 />

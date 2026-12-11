@@ -66,6 +66,7 @@ export default function SchoolPortalPage() {
   const [attendanceRecords, setAttendanceRecords] = useState([]);
   const [announcements, setAnnouncements] = useState([]);
   const [calendarEvents, setCalendarEvents] = useState([]);
+  const [curriculumMissions, setCurriculumMissions] = useState([]);
 
   const [loadingProject, setLoadingProject] = useState(true);
   const [loadingData, setLoadingData] = useState(false);
@@ -74,6 +75,7 @@ export default function SchoolPortalPage() {
   // Login form state
   const [loginEmail, setLoginEmail] = useState('');
   const [loginPassword, setLoginPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [loginError, setLoginError] = useState('');
   const [loggingIn, setLoggingIn] = useState(false);
 
@@ -141,6 +143,7 @@ export default function SchoolPortalPage() {
       { data: recData },
       { data: annData },
       { data: calData },
+      { data: missionsData },
     ] = await Promise.all([
       supabase
         .from('classes')
@@ -186,7 +189,53 @@ export default function SchoolPortalPage() {
         .select('*')
         .eq('project_id', project.id)
         .order('event_date', { ascending: true }),
+      supabase
+        .from('curriculum_missions')
+        .select('*')
+        .eq('project_id', project.id)
+        .order('created_at', { ascending: true }),
     ]);
+
+    let finalMissions = missionsData || [];
+    if (finalMissions.length === 0) {
+      const defaultMissions = [
+        {
+          project_id: project.id,
+          mission_number: 'Misi 1',
+          semester: 'Ganjil',
+          title: 'Exploring Shapes, Balance & Simple Towers',
+          description:
+            'Siswa mengenal prinsip keseimbangan dan struktur dasar melalui eksperimen menara balok STEM secara kolaboratif.',
+          canva_url: '',
+          drive_video_url: '',
+        },
+        {
+          project_id: project.id,
+          mission_number: 'Misi 2',
+          semester: 'Genap',
+          title: 'Push, Pull & Motion Ramp Discovery',
+          description:
+            'Mengamati pengaruh kemiringan lintasan terhadap kecepatan gerak benda dan mencatat hasil pengamatan.',
+          canva_url: '',
+          drive_video_url: '',
+        },
+        {
+          project_id: project.id,
+          mission_number: 'Misi 3',
+          semester: 'Ganjil',
+          title: 'Simple Machines: Levers & Gear Ratios',
+          description:
+            'Membangun mekanisme pengungkit dan roda gigi sederhana untuk menyelesaikan tantangan angkat beban.',
+          canva_url: '',
+          drive_video_url: '',
+        },
+      ];
+      const { data: seededMissions } = await supabase
+        .from('curriculum_missions')
+        .insert(defaultMissions)
+        .select();
+      finalMissions = seededMissions || defaultMissions.map((m, i) => ({ ...m, id: `local-m-${i}` }));
+    }
 
     setClasses(classesData || []);
     setAccounts(accountsData || []);
@@ -197,12 +246,43 @@ export default function SchoolPortalPage() {
     setAttendanceRecords(recData || []);
     setAnnouncements(annData || []);
     setCalendarEvents(calData || []);
+    setCurriculumMissions(finalMissions);
     setLoadingData(false);
   }, [project, schoolSession, normalizedRole]);
 
   useEffect(() => {
     loadWorkspaceData();
   }, [loadWorkspaceData]);
+
+  // Supabase Realtime untuk sinkronisasi card "Perlu Observasi" & data observasi secara langsung
+  useEffect(() => {
+    if (!project || !schoolSession || normalizedRole === 'PARENT') return;
+
+    const channel = supabase
+      .channel(`school-obs-realtime-${project.id}`)
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'student_observations',
+          filter: `project_id=eq.${project.id}`,
+        },
+        async () => {
+          const { data } = await supabase
+            .from('student_observations')
+            .select('*')
+            .eq('project_id', project.id)
+            .order('updated_at', { ascending: false });
+          if (data) setObservations(data);
+        }
+      )
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, [project, schoolSession, normalizedRole]);
 
   const classOptions = useMemo(() => {
     return classes.map((c) => c.class_name).filter(Boolean);
@@ -351,10 +431,23 @@ export default function SchoolPortalPage() {
     }
   };
 
+  // Reset seluruh input form login setiap kali schoolSession berubah menjadi null
+  useEffect(() => {
+    if (!schoolSession) {
+      setLoginEmail('');
+      setLoginPassword('');
+      setShowPassword(false);
+      setLoginError('');
+    }
+  }, [schoolSession]);
+
   const handleSchoolLogout = () => {
     localStorage.removeItem(`school_session_${slug}`);
     setSchoolSession(null);
+    setLoginEmail('');
     setLoginPassword('');
+    setShowPassword(false);
+    setLoginError('');
   };
 
   const handleQuickLogStudent = (studentId) => {
@@ -425,7 +518,11 @@ export default function SchoolPortalPage() {
               </div>
             )}
 
-            <form onSubmit={handleSchoolLogin} className="space-y-4">
+            <form
+              onSubmit={handleSchoolLogin}
+              autoComplete="off"
+              className="space-y-4"
+            >
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1.5">
                   Email
@@ -434,10 +531,12 @@ export default function SchoolPortalPage() {
                   <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
                   <input
                     type="email"
+                    name="school-login-email"
                     required
+                    autoComplete="off"
                     value={loginEmail}
                     onChange={(e) => setLoginEmail(e.target.value)}
-                    placeholder="nama@sekolah.sch.id"
+                    placeholder="email@sekolah.com"
                     className="w-full rounded-xl border border-slate-200 bg-white pl-10 pr-3.5 py-2.5 text-sm focus:border-indigo-500 focus:outline-none"
                   />
                 </div>
@@ -448,7 +547,11 @@ export default function SchoolPortalPage() {
                   Password
                 </label>
                 <PasswordInput
+                  name="school-login-password"
                   required
+                  autoComplete="new-password"
+                  visible={showPassword}
+                  onToggleVisible={() => setShowPassword((prev) => !prev)}
                   leftIcon={Lock}
                   value={loginPassword}
                   onChange={(e) => setLoginPassword(e.target.value)}
@@ -628,6 +731,10 @@ export default function SchoolPortalPage() {
             projectId={project.id}
             themeColor={themeColor}
             classes={classes}
+            missions={curriculumMissions}
+            canEditMissions={
+              normalizedRole === 'ADMIN' || normalizedRole === 'GURU'
+            }
             onClassAdded={(newCls) =>
               setClasses((prev) =>
                 [...prev, newCls].sort((a, b) =>
@@ -637,6 +744,14 @@ export default function SchoolPortalPage() {
             }
             onClassDeleted={(clsId) =>
               setClasses((prev) => prev.filter((c) => c.id !== clsId))
+            }
+            onMissionAdded={(newM) =>
+              setCurriculumMissions((prev) => [...prev, newM])
+            }
+            onMissionUpdated={(updM) =>
+              setCurriculumMissions((prev) =>
+                prev.map((m) => (m.id === updM.id ? updM : m))
+              )
             }
           />
         )}

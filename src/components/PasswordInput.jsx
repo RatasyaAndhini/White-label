@@ -3,16 +3,29 @@ import { Eye, EyeOff } from 'lucide-react';
 
 export default function PasswordInput({
   id,
+  name,
   value,
   onChange,
   placeholder = '••••••••',
   required = false,
   minLength,
   autoComplete,
+  visible: controlledVisible,
+  onToggleVisible,
   leftIcon: LeftIcon,
   className = '',
 }) {
-  const [visible, setVisible] = useState(false);
+  const [internalVisible, setInternalVisible] = useState(false);
+  const isControlled = typeof controlledVisible === 'boolean';
+  const visible = isControlled ? controlledVisible : internalVisible;
+
+  const handleToggle = () => {
+    if (isControlled) {
+      onToggleVisible?.();
+    } else {
+      setInternalVisible((prev) => !prev);
+    }
+  };
 
   return (
     <div className="relative">
@@ -21,6 +34,7 @@ export default function PasswordInput({
       )}
       <input
         id={id}
+        name={name}
         type={visible ? 'text' : 'password'}
         required={required}
         minLength={minLength}
@@ -34,7 +48,7 @@ export default function PasswordInput({
       />
       <button
         type="button"
-        onClick={() => setVisible((prev) => !prev)}
+        onClick={handleToggle}
         aria-label={visible ? 'Sembunyikan password' : 'Lihat password'}
         className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 p-0.5 rounded-md transition"
       >

@@ -21,6 +21,7 @@ import {
 } from '../constants/features';
 import { seedInitialProjectData } from '../utils/seedDummyData';
 import { generateSlug } from '../utils/slug';
+import { formatTitleCaseInput, toTitleCase } from '../utils/text';
 import FeatureIcon from '../components/FeatureIcon';
 import SchoolLogo from '../components/SchoolLogo';
 import PasswordInput from '../components/PasswordInput';
@@ -112,9 +113,10 @@ export default function BuilderPage() {
   }, [logoPreview]);
 
   const handleSchoolNameChange = (value) => {
-    setSchoolName(value);
+    const formatted = formatTitleCaseInput(value);
+    setSchoolName(formatted);
     if (!slugTouched) {
-      setSlug(generateSlug(value));
+      setSlug(generateSlug(formatted));
     }
   };
 
@@ -230,12 +232,13 @@ export default function BuilderPage() {
 
   const handleSaveAndPublish = async () => {
     setError('');
-    if (!schoolName.trim()) {
+    const formattedSchoolName = toTitleCase(schoolName);
+    if (!formattedSchoolName) {
       setError('Nama Sekolah wajib diisi sebelum mempublikasikan project.');
       return;
     }
 
-    const cleanSlug = generateSlug(slug || schoolName);
+    const cleanSlug = generateSlug(slug || formattedSchoolName);
     if (!cleanSlug) {
       setError('Slug URL sekolah wajib diisi dengan huruf atau angka.');
       return;
@@ -257,7 +260,7 @@ export default function BuilderPage() {
         const { error: updateError } = await supabase
           .from('school_projects')
           .update({
-            school_name: schoolName.trim(),
+            school_name: formattedSchoolName,
             slug: cleanSlug,
             theme_color: themeColor,
             logo_url: finalLogoUrl || null,
@@ -280,7 +283,7 @@ export default function BuilderPage() {
           .from('school_projects')
           .insert({
             user_id: user.id,
-            school_name: schoolName.trim(),
+            school_name: formattedSchoolName,
             slug: cleanSlug,
             theme_color: themeColor,
             logo_url: finalLogoUrl || null,
@@ -300,7 +303,7 @@ export default function BuilderPage() {
 
         await Promise.all([
           seedInitialProjectData(created.id),
-          handleCreateAdminAccount(created.id, schoolName.trim()),
+          handleCreateAdminAccount(created.id, formattedSchoolName),
         ]);
         navigate(`/s/${created.slug}`);
       }
@@ -400,6 +403,7 @@ export default function BuilderPage() {
                   type="text"
                   value={schoolName}
                   onChange={(e) => handleSchoolNameChange(e.target.value)}
+                  onBlur={() => setSchoolName((prev) => toTitleCase(prev))}
                   placeholder="Contoh: Citra Alam"
                   className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
                 />

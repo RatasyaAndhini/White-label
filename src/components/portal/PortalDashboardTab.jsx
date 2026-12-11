@@ -10,6 +10,11 @@ import {
   Users,
 } from 'lucide-react';
 import { useLanguage } from '../../context/LanguageContext';
+import {
+  getLocalDateString,
+  getObservationDateString,
+  isWorkday,
+} from '../../utils/date';
 
 const TODAY_SCHEDULES = [
   {
@@ -49,19 +54,28 @@ export default function PortalDashboardTab({
   const greetingName =
     role === 'ADMIN' ? `${schoolName} Admin` : 'Tutor / Fasilitator';
 
+  const todayStr = getLocalDateString();
+  const workday = isWorkday();
+
   const visibleStudents =
     selectedClass === 'ALL'
       ? students
       : students.filter((s) => s.class_name === selectedClass);
 
-  const observedStudentIds = new Set(
+  // Hitung siswa yang sudah diobservasi HARI INI (reset otomatis setiap hari kerja Senin-Jumat)
+  const observedTodayStudentIds = new Set(
     observations
-      .filter((o) => o.observation_notes && o.observation_notes.trim().length > 0)
+      .filter(
+        (o) =>
+          getObservationDateString(o) === todayStr &&
+          o.observation_notes &&
+          o.observation_notes.trim().length > 0
+      )
       .map((o) => o.student_id)
   );
 
   const needsObservationList = visibleStudents.filter(
-    (s) => !observedStudentIds.has(s.id)
+    (s) => !observedTodayStudentIds.has(s.id)
   );
 
   const stats = [
@@ -79,7 +93,7 @@ export default function PortalDashboardTab({
     },
     {
       label: t('observationsLogged'),
-      value: observedStudentIds.size,
+      value: observedTodayStudentIds.size,
       icon: FileCheck2,
       accent: 'text-sky-600 bg-sky-50',
     },
@@ -228,10 +242,17 @@ export default function PortalDashboardTab({
 
         <div className="lg:col-span-5 rounded-2xl border border-slate-200 bg-white p-5 space-y-4">
           <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-            <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-              <ClipboardList className="w-4 h-4 text-amber-600" />
-              {t('needsObservation')}
-            </h3>
+            <div>
+              <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                <ClipboardList className="w-4 h-4 text-amber-600" />
+                {t('needsObservation')}
+              </h3>
+              <p className="text-[11px] text-slate-400 mt-0.5">
+                {workday
+                  ? `Tanggal: ${todayStr} (Senin–Jumat)`
+                  : `Akhir Pekan (${todayStr}) — Di luar jadwal reguler`}
+              </p>
+            </div>
             <span className="rounded-full bg-amber-50 border border-amber-200 px-2.5 py-0.5 text-[11px] font-semibold text-amber-700">
               {needsObservationList.length}
             </span>
