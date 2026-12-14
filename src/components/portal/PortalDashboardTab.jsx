@@ -16,36 +16,13 @@ import {
   isWorkday,
 } from '../../utils/date';
 
-const TODAY_SCHEDULES = [
-  {
-    id: 'ts-1',
-    time: '08:30 - 09:45',
-    className: 'Explorer A',
-    mission: 'Misi 4: Simple Machines & Gear Ratios',
-    facilitator: 'Kak Dinda',
-  },
-  {
-    id: 'ts-2',
-    time: '10:15 - 11:30',
-    className: 'Explorer B',
-    mission: 'Misi 5: Smart Sensor Challenge',
-    facilitator: 'Kak Bagas',
-  },
-  {
-    id: 'ts-3',
-    time: '13:30 - 14:45',
-    className: 'Pioneer C',
-    mission: 'Misi 6: Eco-City Prototype Showcase',
-    facilitator: 'Kak Dinda',
-  },
-];
-
 export default function PortalDashboardTab({
   role,
   schoolName,
   themeColor,
   students,
   observations,
+  lessonPlans = [],
   selectedClass,
   onNavigateTab,
   onQuickLogStudent,
@@ -56,6 +33,37 @@ export default function PortalDashboardTab({
 
   const todayStr = getLocalDateString();
   const workday = isWorkday();
+
+  // Hitung jadwal hari ini langsung dari tabel lesson_plans Supabase
+  const todaySchedules = lessonPlans
+    .filter((p) => {
+      const planDateStr = String(p.plan_date || '').slice(0, 10);
+      if (planDateStr !== todayStr) return false;
+      if (selectedClass !== 'ALL' && p.class_name !== selectedClass) {
+        return false;
+      }
+      return true;
+    })
+    .sort((a, b) =>
+      String(a.plan_time || '').localeCompare(String(b.plan_time || ''))
+    );
+
+  // Hitung jumlah jadwal minggu berjalan (Senin-Minggu)
+  const now = new Date();
+  const dayOfWeek = now.getDay();
+  const diffToMon = dayOfWeek === 0 ? -6 : 1 - dayOfWeek;
+  const weekStart = new Date(now);
+  weekStart.setDate(now.getDate() + diffToMon);
+  const weekEnd = new Date(weekStart);
+  weekEnd.setDate(weekStart.getDate() + 6);
+  const weekStartStr = getLocalDateString(weekStart);
+  const weekEndStr = getLocalDateString(weekEnd);
+  const weeklyLessonCount = lessonPlans.filter((p) => {
+    const d = String(p.plan_date || '').slice(0, 10);
+    if (d < weekStartStr || d > weekEndStr) return false;
+    if (selectedClass !== 'ALL' && p.class_name !== selectedClass) return false;
+    return true;
+  }).length;
 
   const visibleStudents =
     selectedClass === 'ALL'
@@ -87,7 +95,7 @@ export default function PortalDashboardTab({
     },
     {
       label: t('weeklyLessons'),
-      value: 12,
+      value: weeklyLessonCount,
       icon: BookOpen,
       accent: 'text-emerald-600 bg-emerald-50',
     },
@@ -210,34 +218,45 @@ export default function PortalDashboardTab({
             </button>
           </div>
 
-          <div className="space-y-3">
-            {TODAY_SCHEDULES.map((item) => (
-              <div
-                key={item.id}
-                className="rounded-xl border border-slate-200/80 bg-slate-50/70 p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2"
-              >
-                <div>
-                  <div className="flex items-center gap-2">
-                    <span
-                      className="rounded-md px-2 py-0.5 text-[11px] font-semibold text-white"
-                      style={{ backgroundColor: themeColor }}
-                    >
-                      {item.className}
-                    </span>
-                    <span className="text-xs font-medium text-slate-500">
-                      {item.time}
-                    </span>
+          {todaySchedules.length === 0 ? (
+            <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50/70 p-6 text-center space-y-1.5">
+              <p className="text-xs font-semibold text-slate-600">
+                Tidak ada jadwal mengajar hari ini
+              </p>
+              <p className="text-[11px] text-slate-400">
+                Tambahkan jadwal baru melalui tab Lesson Planner agar tampil di sini.
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {todaySchedules.map((item) => (
+                <div
+                  key={item.id}
+                  className="rounded-xl border border-slate-200/80 bg-slate-50/70 p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2"
+                >
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <span
+                        className="rounded-md px-2 py-0.5 text-[11px] font-semibold text-white"
+                        style={{ backgroundColor: themeColor }}
+                      >
+                        {item.class_name || 'Umum'}
+                      </span>
+                      <span className="text-xs font-medium text-slate-500">
+                        {item.plan_time || '-'}
+                      </span>
+                    </div>
+                    <p className="mt-1.5 text-sm font-semibold text-slate-900">
+                      {item.title}
+                    </p>
                   </div>
-                  <p className="mt-1.5 text-sm font-semibold text-slate-900">
-                    {item.mission}
-                  </p>
+                  <span className="text-xs text-slate-500 shrink-0">
+                    {item.created_by_name || '-'}
+                  </span>
                 </div>
-                <span className="text-xs text-slate-500 shrink-0">
-                  {item.facilitator}
-                </span>
-              </div>
-            ))}
-          </div>
+              ))}
+            </div>
+          )}
         </div>
 
         <div className="lg:col-span-5 rounded-2xl border border-slate-200 bg-white p-5 space-y-4">

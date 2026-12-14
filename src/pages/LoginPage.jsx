@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { ArrowRight, Layers, Loader2, Lock, Mail } from 'lucide-react';
+import { ArrowRight, Loader2, Lock, Mail } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import SupabaseConfigNotice from '../components/SupabaseConfigNotice';
 import PasswordInput from '../components/PasswordInput';
@@ -48,12 +48,14 @@ export default function LoginPage() {
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col justify-center py-12 px-4 sm:px-6 lg:px-8">
       <div className="sm:mx-auto sm:w-full sm:max-w-md">
-        <div className="flex items-center justify-center gap-2.5">
-          <div className="w-10 h-10 rounded-xl bg-indigo-600 flex items-center justify-center text-white shadow-sm">
-            <Layers className="w-5 h-5" />
-          </div>
+        <div className="flex items-center justify-center gap-3">
+          <img
+            src="/plego-logo.jpeg"
+            alt="Report Sekolah by Plego"
+            className="w-11 h-11 rounded-xl object-contain bg-white border border-slate-200/80 shadow-xs p-0.5 shrink-0"
+          />
           <span className="text-xl font-bold tracking-tight text-slate-900">
-            EduForge
+            Report Sekolah by Plego
           </span>
         </div>
         <h1 className="mt-5 text-center text-2xl font-bold tracking-tight text-slate-900">

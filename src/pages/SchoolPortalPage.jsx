@@ -67,6 +67,7 @@ export default function SchoolPortalPage() {
   const [announcements, setAnnouncements] = useState([]);
   const [calendarEvents, setCalendarEvents] = useState([]);
   const [curriculumMissions, setCurriculumMissions] = useState([]);
+  const [lessonPlans, setLessonPlans] = useState([]);
 
   const [loadingProject, setLoadingProject] = useState(true);
   const [loadingData, setLoadingData] = useState(false);
@@ -144,6 +145,7 @@ export default function SchoolPortalPage() {
       { data: annData },
       { data: calData },
       { data: missionsData },
+      { data: plansData },
     ] = await Promise.all([
       supabase
         .from('classes')
@@ -194,6 +196,11 @@ export default function SchoolPortalPage() {
         .select('*')
         .eq('project_id', project.id)
         .order('created_at', { ascending: true }),
+      supabase
+        .from('lesson_plans')
+        .select('*')
+        .eq('project_id', project.id)
+        .order('plan_date', { ascending: true }),
     ]);
 
     let finalMissions = missionsData || [];
@@ -247,6 +254,7 @@ export default function SchoolPortalPage() {
     setAnnouncements(annData || []);
     setCalendarEvents(calData || []);
     setCurriculumMissions(finalMissions);
+    setLessonPlans(plansData || []);
     setLoadingData(false);
   }, [project, schoolSession, normalizedRole]);
 
@@ -479,7 +487,7 @@ export default function SchoolPortalPage() {
             to="/login"
             className="inline-block mt-2 text-xs font-semibold text-indigo-600 hover:underline"
           >
-            Masuk ke EduForge Builder
+            Masuk ke Report Sekolah by Plego
           </Link>
         </div>
       </div>
@@ -579,6 +587,9 @@ export default function SchoolPortalPage() {
               </button>
             </form>
           </div>
+          <p className="mt-6 text-center text-xs text-slate-400">
+            Powered by Plego
+          </p>
         </div>
       </div>
     );
@@ -720,6 +731,7 @@ export default function SchoolPortalPage() {
               themeColor={themeColor}
               students={students}
               observations={observations}
+              lessonPlans={lessonPlans}
               selectedClass={selectedClass}
               onNavigateTab={setActiveTab}
               onQuickLogStudent={handleQuickLogStudent}
@@ -732,6 +744,8 @@ export default function SchoolPortalPage() {
             themeColor={themeColor}
             classes={classes}
             missions={curriculumMissions}
+            selectedClass={selectedClass}
+            onSelectClass={setSelectedClass}
             canEditMissions={
               normalizedRole === 'ADMIN' || normalizedRole === 'GURU'
             }
@@ -757,7 +771,28 @@ export default function SchoolPortalPage() {
         )}
 
         {activeTab === 'planner' && (
-          <PortalLessonPlannerTab themeColor={themeColor} />
+          <PortalLessonPlannerTab
+            projectId={project.id}
+            themeColor={themeColor}
+            classes={classes}
+            missions={curriculumMissions}
+            lessonPlans={lessonPlans}
+            selectedClass={selectedClass}
+            authorId={schoolSession.id}
+            authorName={schoolSession.full_name}
+            onPlanAdded={(plan) =>
+              setLessonPlans((prev) =>
+                [...prev, plan].sort((a, b) =>
+                  String(a.plan_date || '').localeCompare(
+                    String(b.plan_date || '')
+                  )
+                )
+              )
+            }
+            onPlanDeleted={(planId) =>
+              setLessonPlans((prev) => prev.filter((p) => p.id !== planId))
+            }
+          />
         )}
 
         {activeTab === 'observation' && (
@@ -765,6 +800,7 @@ export default function SchoolPortalPage() {
             projectId={project.id}
             themeColor={themeColor}
             classes={classes}
+            missions={curriculumMissions}
             students={students}
             observations={observations}
             selectedClass={selectedClass}
@@ -907,6 +943,9 @@ export default function SchoolPortalPage() {
           />
         )}
       </main>
+      <footer className="py-4 text-center text-xs text-slate-400 print:hidden">
+        Powered by Plego
+      </footer>
     </div>
   );
 }

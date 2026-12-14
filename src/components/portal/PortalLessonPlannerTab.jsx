@@ -1,24 +1,20 @@
 import { useMemo, useState } from 'react';
 import {
+  AlertCircle,
   Calendar as CalendarIcon,
   ChevronLeft,
   ChevronRight,
   Clock,
+  Loader2,
   Plus,
   Printer,
+  Sparkles,
+  Trash2,
   X,
 } from 'lucide-react';
+import { supabase } from '../../lib/supabase';
 import { useLanguage } from '../../context/LanguageContext';
-
-const INITIAL_EVENTS = [
-  { id: 'ev-1', monthOffset: 0, day: 3, time: '08:30', title: 'Misi 1: Balance Tower', className: 'Explorer A', owner: 'me' },
-  { id: 'ev-2', monthOffset: 0, day: 5, time: '10:00', title: 'Misi 3: Gear Ratios', className: 'Explorer B', owner: 'other' },
-  { id: 'ev-3', monthOffset: 0, day: 10, time: '08:30', title: 'Misi 4: Wind Cart', className: 'Explorer A', owner: 'me' },
-  { id: 'ev-4', monthOffset: 0, day: 12, time: '13:30', title: 'Misi 5: Smart Sensor', className: 'Pioneer C', owner: 'me' },
-  { id: 'ev-5', monthOffset: 0, day: 17, time: '10:00', title: 'Misi 6: Eco-City', className: 'Explorer B', owner: 'other' },
-  { id: 'ev-6', monthOffset: 0, day: 21, time: '09:00', title: 'STEM Showcase Prep', className: 'All Classes', owner: 'me' },
-  { id: 'ev-7', monthOffset: 0, day: 25, time: '14:00', title: 'Parent Report Sync', className: 'All Classes', owner: 'me' },
-];
+import { getLocalDateString } from '../../utils/date';
 
 const DAYS_OF_WEEK_ID = ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'];
 const DAYS_OF_WEEK_EN = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -32,51 +28,104 @@ const MONTHS_EN = [
   'July', 'August', 'September', 'October', 'November', 'December',
 ];
 
-function formatDateKey(date) {
-  const y = date.getFullYear();
-  const m = String(date.getMonth() + 1).padStart(2, '0');
-  const d = String(date.getDate()).padStart(2, '0');
-  return `${y}-${m}-${d}`;
-}
-
-export default function PortalLessonPlannerTab({ themeColor }) {
+export default function PortalLessonPlannerTab({
+  projectId,
+  themeColor,
+  classes = [],
+  missions = [],
+  lessonPlans = [],
+  selectedClass = 'ALL',
+  authorId,
+  authorName,
+  onPlanAdded,
+  onPlanDeleted,
+}) {
   const { lang, t } = useLanguage();
   const isEn = lang === 'EN';
+  const locale = isEn ? 'en-US' : 'id-ID';
 
-  const [baseDate] = useState(() => new Date());
-  const [events, setEvents] = useState(() => {
-    const y = new Date().getFullYear();
-    const m = new Date().getMonth();
-    return INITIAL_EVENTS.map((ev) => ({
-      ...ev,
-      dateKey: formatDateKey(new Date(y, m + ev.monthOffset, ev.day)),
-    }));
-  });
+  const [todayDate] = useState(() => new Date());
+  const tomorrowDate = useMemo(() => {
+    const d = new Date(todayDate);
+    d.setDate(todayDate.getDate() + 1);
+    return d;
+  }, [todayDate]);
+
+  const todayKey = getLocalDateString(todayDate);
+  const tomorrowKey = getLocalDateString(tomorrowDate);
 
   const [scheduleScope, setScheduleScope] = useState('ALL');
   const [viewMode, setViewMode] = useState('Month'); // Day | Week | Month | Year
   const [currentDate, setCurrentDate] = useState(() => new Date());
 
   const [showAddModal, setShowAddModal] = useState(false);
-  const [newDateKey, setNewDateKey] = useState(() => formatDateKey(new Date()));
+  const [newDateKey, setNewDateKey] = useState(() => getLocalDateString());
   const [newTime, setNewTime] = useState('09:00');
   const [newTitle, setNewTitle] = useState('');
-  const [newClass, setNewClass] = useState('Explorer A');
+  const [newNotes, setNewNotes] = useState('');
+  const [newClass, setNewClass] = useState(
+    selectedClass !== 'ALL'
+      ? selectedClass
+      : classes[0]?.class_name || 'Explorer A'
+  );
+  const [saving, setSaving] = useState(false);
+  const [formError, setFormError] = useState('');
+
+  const availableMissionsForClass = useMemo(() => {
+    const targetCls = classes.find((c) => c.class_name === newClass);
+    if (!targetCls) return missions;
+    const filtered = missions.filter((m) => m.class_id === targetCls.id);
+    return filtered.length > 0 ? filtered : missions;
+  }, [classes, missions, newClass]);
 
   const year = currentDate.getFullYear();
   const month = currentDate.getMonth();
   const daysOfWeek = isEn ? DAYS_OF_WEEK_EN : DAYS_OF_WEEK_ID;
   const monthNames = isEn ? MONTHS_EN : MONTHS_ID;
 
-  const visibleEvents = useMemo(
-    () =>
+  // Normalisasi seluruh jadwal dari Supabase
+  const normalizedEvents = useMemo(() => {
+    return (lessonPlans || []).map((p) => ({
+      id: p.id,
+      dateKey: String(p.plan_date || '').slice(0, 10),
+      time: p.plan_time || '09:00',
+      title: p.title || '',
+      notes: p.notes || '',
+      className: p.class_name || 'All Classes',
+      createdById: p.created_by_id,
+      createdByName: p.created_by_name || '',
+    }));
+  }, [lessonPlans]);
+
+  const visibleEvents = useMemo(() => {
+    const scoped =
       scheduleScope === 'ALL'
-        ? events
-        : events.filter((ev) => ev.owner === 'me'),
-    [events, scheduleScope]
+        ? normalizedEvents
+        : normalizedEvents.filter((ev) =>
+            authorId ? ev.createdById === authorId : true
+          );
+    if (selectedClass === 'ALL') return scoped;
+    return scoped.filter(
+      (ev) => ev.className === selectedClass || ev.className === 'All Classes'
+    );
+  }, [normalizedEvents, scheduleScope, selectedClass, authorId]);
+
+  const todayEvents = useMemo(
+    () =>
+      visibleEvents
+        .filter((ev) => ev.dateKey === todayKey)
+        .sort((a, b) => a.time.localeCompare(b.time)),
+    [visibleEvents, todayKey]
   );
 
-  // Navigation handlers per viewMode
+  const tomorrowEvents = useMemo(
+    () =>
+      visibleEvents
+        .filter((ev) => ev.dateKey === tomorrowKey)
+        .sort((a, b) => a.time.localeCompare(b.time)),
+    [visibleEvents, tomorrowKey]
+  );
+
   const handlePrev = () => {
     if (viewMode === 'Day') {
       setCurrentDate(new Date(year, month, currentDate.getDate() - 1));
@@ -101,7 +150,6 @@ export default function PortalLessonPlannerTab({ themeColor }) {
     }
   };
 
-  // Compute Week (Monday - Sunday) around currentDate
   const weekDays = useMemo(() => {
     const dayOfWeek = currentDate.getDay();
     const diffToMonday = dayOfWeek === 0 ? -6 : 1 - dayOfWeek;
@@ -114,7 +162,6 @@ export default function PortalLessonPlannerTab({ themeColor }) {
   }, [currentDate, year, month]);
 
   const headerTitle = useMemo(() => {
-    const locale = isEn ? 'en-US' : 'id-ID';
     if (viewMode === 'Day') {
       return currentDate.toLocaleDateString(locale, {
         weekday: 'long',
@@ -142,41 +189,100 @@ export default function PortalLessonPlannerTab({ themeColor }) {
       month: 'long',
       year: 'numeric',
     });
-  }, [viewMode, currentDate, weekDays, year, isEn]);
+  }, [viewMode, currentDate, weekDays, year, isEn, locale]);
 
   const firstDayOffset = new Date(year, month, 1).getDay();
   const daysInMonth = new Date(year, month + 1, 0).getDate();
 
   const openAddForDate = (dateObj) => {
-    setNewDateKey(formatDateKey(dateObj));
+    setFormError('');
+    setNewDateKey(getLocalDateString(dateObj));
+    if (selectedClass !== 'ALL') {
+      setNewClass(selectedClass);
+    } else if (classes.length > 0) {
+      setNewClass(classes[0].class_name);
+    }
     setShowAddModal(true);
   };
 
-  const handleAddEvent = (e) => {
+  // Simpan permanen ke tabel Supabase `lesson_plans`
+  const handleAddEvent = async (e) => {
     e.preventDefault();
-    if (!newTitle.trim()) return;
-    setEvents((prev) => [
-      ...prev,
-      {
-        id: `ev-${Date.now()}`,
-        dateKey: newDateKey,
-        time: newTime || '09:00',
-        title: newTitle.trim(),
-        className: newClass.trim() || 'Explorer A',
-        owner: 'me',
-      },
-    ]);
+    setFormError('');
+    if (!newTitle.trim() || !newDateKey) {
+      setFormError('Tanggal dan nama misi/aktivitas wajib diisi.');
+      return;
+    }
+
+    setSaving(true);
+    const matchedClass = classes.find((c) => c.class_name === newClass);
+    const payload = {
+      project_id: projectId,
+      class_id:
+        matchedClass?.id && !String(matchedClass.id).startsWith('local-')
+          ? matchedClass.id
+          : null,
+      class_name: newClass.trim() || 'All Classes',
+      plan_date: newDateKey,
+      plan_time: newTime || '09:00',
+      title: newTitle.trim(),
+      notes: newNotes.trim(),
+      created_by_id:
+        authorId && !String(authorId).startsWith('local-') ? authorId : null,
+      created_by_name: authorName || '',
+    };
+
+    const { data, error } = await supabase
+      .from('lesson_plans')
+      .insert(payload)
+      .select()
+      .single();
+
+    setSaving(false);
+
+    if (error) {
+      setFormError(`Gagal menyimpan ke Supabase: ${error.message}`);
+      return;
+    }
+
+    onPlanAdded?.(data);
     setNewTitle('');
+    setNewNotes('');
     setShowAddModal(false);
   };
 
-  const currentDayKey = formatDateKey(currentDate);
+  const handleDeleteEvent = async (e, eventId) => {
+    e.stopPropagation();
+    const { error } = await supabase
+      .from('lesson_plans')
+      .delete()
+      .eq('id', eventId);
+    if (!error) {
+      onPlanDeleted?.(eventId);
+    }
+  };
+
+  const currentDayKey = getLocalDateString(currentDate);
   const currentDayEvents = visibleEvents.filter(
     (ev) => ev.dateKey === currentDayKey
   );
 
+  const todayDisplay = todayDate.toLocaleDateString(locale, {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+  });
+  const tomorrowDisplay = tomorrowDate.toLocaleDateString(locale, {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+  });
+
   return (
     <div className="space-y-6">
+      {/* Header & Controls */}
       <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
         <div>
           <h2 className="text-xl font-bold text-slate-900">
@@ -249,6 +355,151 @@ export default function PortalLessonPlannerTab({ themeColor }) {
         </div>
       </div>
 
+      {/* Ringkasan Khusus: Jadwal Mengajar Terdekat (Hari Ini & Besok) */}
+      <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs space-y-4">
+        <div className="flex items-center gap-2 border-b border-slate-100 pb-3">
+          <Sparkles className="w-4 h-4 text-indigo-600" />
+          <h3 className="text-sm font-bold text-slate-900">
+            {isEn ? 'Upcoming Teaching Schedule' : 'Jadwal Mengajar Terdekat'}
+          </h3>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {/* Kolom Kiri: HARI INI */}
+          <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <span className="inline-flex items-center rounded-full bg-emerald-100 border border-emerald-200 px-2.5 py-0.5 text-[11px] font-bold text-emerald-800">
+                  Hari Ini
+                </span>
+                <p className="text-xs font-medium text-slate-500 mt-1 capitalize">
+                  {todayDisplay}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => openAddForDate(todayDate)}
+                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-100"
+              >
+                <Plus className="w-3 h-3" />
+                Tambah
+              </button>
+            </div>
+
+            {todayEvents.length === 0 ? (
+              <p className="text-xs text-slate-500 italic py-4 text-center bg-white rounded-xl border border-dashed border-slate-200">
+                Tidak ada jadwal mengajar hari ini
+              </p>
+            ) : (
+              <div className="space-y-2">
+                {todayEvents.map((ev) => (
+                  <div
+                    key={ev.id}
+                    className="rounded-xl bg-white border border-slate-200 p-3 flex items-start justify-between gap-2"
+                  >
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span
+                          className="rounded px-2 py-0.5 text-[10px] font-bold text-white"
+                          style={{ backgroundColor: themeColor }}
+                        >
+                          {ev.className}
+                        </span>
+                        <span className="text-[11px] font-semibold text-slate-500 inline-flex items-center gap-1">
+                          <Clock className="w-3 h-3" />
+                          {ev.time} WIB
+                        </span>
+                      </div>
+                      <p className="text-sm font-bold text-slate-900 mt-1">
+                        {ev.title}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={(e) => handleDeleteEvent(e, ev.id)}
+                      className="p-1 rounded-md text-rose-500 hover:bg-rose-50 shrink-0"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* Kolom Kanan: BESOK (Highlight Badge Aksen Khusus) */}
+          <div
+            className="rounded-xl border-2 p-4 space-y-3"
+            style={{
+              borderColor: `${themeColor}55`,
+              backgroundColor: `${themeColor}08`,
+            }}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <span
+                  className="inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-bold text-white shadow-xs"
+                  style={{ backgroundColor: themeColor }}
+                >
+                  Besok
+                </span>
+                <p className="text-xs font-medium text-slate-600 mt-1 capitalize">
+                  {tomorrowDisplay}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => openAddForDate(tomorrowDate)}
+                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-100"
+              >
+                <Plus className="w-3 h-3" />
+                Tambah
+              </button>
+            </div>
+
+            {tomorrowEvents.length === 0 ? (
+              <p className="text-xs text-slate-500 italic py-4 text-center bg-white rounded-xl border border-dashed border-slate-200">
+                Belum ada jadwal mengajar untuk besok
+              </p>
+            ) : (
+              <div className="space-y-2">
+                {tomorrowEvents.map((ev) => (
+                  <div
+                    key={ev.id}
+                    className="rounded-xl bg-white border border-slate-200 p-3 flex items-start justify-between gap-2 shadow-xs"
+                  >
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span
+                          className="rounded px-2 py-0.5 text-[10px] font-bold text-white"
+                          style={{ backgroundColor: themeColor }}
+                        >
+                          {ev.className}
+                        </span>
+                        <span className="text-[11px] font-semibold text-slate-500 inline-flex items-center gap-1">
+                          <Clock className="w-3 h-3" />
+                          {ev.time} WIB
+                        </span>
+                      </div>
+                      <p className="text-sm font-bold text-slate-900 mt-1">
+                        {ev.title}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={(e) => handleDeleteEvent(e, ev.id)}
+                      className="p-1 rounded-md text-rose-500 hover:bg-rose-50 shrink-0"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      </section>
+
       {/* Calendar Card */}
       <div className="rounded-2xl border border-slate-200 bg-white overflow-hidden shadow-xs">
         <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
@@ -261,7 +512,7 @@ export default function PortalLessonPlannerTab({ themeColor }) {
           <div className="flex items-center gap-1.5">
             <button
               type="button"
-              onClick={() => setCurrentDate(new Date(baseDate))}
+              onClick={() => setCurrentDate(new Date(todayDate))}
               className="rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-semibold text-slate-600 hover:bg-slate-50"
             >
               {isEn ? 'Today' : 'Hari Ini'}
@@ -300,7 +551,7 @@ export default function PortalLessonPlannerTab({ themeColor }) {
                   style={{ backgroundColor: themeColor }}
                 >
                   <Plus className="w-3.5 h-3.5" />
-                  {isEn ? 'Add Mission Today' : 'Tambah Jadwal Hari Ini'}
+                  {isEn ? 'Add Mission Today' : 'Tambah Jadwal Tanggal Ini'}
                 </button>
               </div>
             ) : (
@@ -322,10 +573,17 @@ export default function PortalLessonPlannerTab({ themeColor }) {
                           {ev.title}
                         </p>
                         <p className="text-xs text-slate-500 mt-0.5">
-                          {ev.className} • {ev.time || '09:00'} WIB
+                          {ev.className} • {ev.time} WIB
                         </p>
                       </div>
                     </div>
+                    <button
+                      type="button"
+                      onClick={(e) => handleDeleteEvent(e, ev.id)}
+                      className="p-1.5 rounded-lg text-rose-500 hover:bg-rose-50"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
                   </div>
                 ))}
               </div>
@@ -337,26 +595,55 @@ export default function PortalLessonPlannerTab({ themeColor }) {
         {viewMode === 'Week' && (
           <div className="grid grid-cols-1 sm:grid-cols-7 divide-y sm:divide-y-0 sm:divide-x divide-slate-100">
             {weekDays.map((dayObj) => {
-              const key = formatDateKey(dayObj);
+              const key = getLocalDateString(dayObj);
               const dayEvents = visibleEvents.filter((ev) => ev.dateKey === key);
-              const isToday = key === formatDateKey(baseDate);
+              const isToday = key === todayKey;
+              const isTomorrow = key === tomorrowKey;
+
               return (
                 <div
                   key={key}
                   onClick={() => openAddForDate(dayObj)}
-                  className="min-h-[160px] p-3 hover:bg-slate-50 cursor-pointer transition flex flex-col gap-2"
+                  className={`min-h-[170px] p-3 hover:bg-slate-50 cursor-pointer transition flex flex-col gap-2 ${
+                    isToday
+                      ? 'bg-emerald-50/40'
+                      : isTomorrow
+                        ? 'bg-indigo-50/40'
+                        : ''
+                  }`}
                 >
-                  <div className="flex items-center justify-between">
-                    <span className="text-[11px] font-bold uppercase text-slate-400">
-                      {dayObj.toLocaleDateString(isEn ? 'en-US' : 'id-ID', {
-                        weekday: 'short',
-                      })}
-                    </span>
+                  <div className="flex items-center justify-between gap-1">
+                    <div className="flex flex-col">
+                      <span className="text-[11px] font-bold uppercase text-slate-400">
+                        {dayObj.toLocaleDateString(locale, {
+                          weekday: 'short',
+                        })}
+                      </span>
+                      {isToday && (
+                        <span className="text-[9px] font-bold text-emerald-700">
+                          Hari Ini
+                        </span>
+                      )}
+                      {isTomorrow && (
+                        <span
+                          className="text-[9px] font-bold"
+                          style={{ color: themeColor }}
+                        >
+                          Besok
+                        </span>
+                      )}
+                    </div>
                     <span
                       className={`w-6 h-6 rounded-full text-xs font-bold flex items-center justify-center ${
-                        isToday ? 'text-white' : 'text-slate-700'
+                        isToday || isTomorrow ? 'text-white' : 'text-slate-700'
                       }`}
-                      style={isToday ? { backgroundColor: themeColor } : undefined}
+                      style={
+                        isToday
+                          ? { backgroundColor: '#059669' }
+                          : isTomorrow
+                            ? { backgroundColor: themeColor }
+                            : undefined
+                      }
                     >
                       {dayObj.getDate()}
                     </span>
@@ -366,13 +653,20 @@ export default function PortalLessonPlannerTab({ themeColor }) {
                     {dayEvents.map((ev) => (
                       <div
                         key={ev.id}
-                        className="rounded-lg p-2 text-[11px] font-semibold text-white"
+                        className="rounded-lg p-2 text-[11px] font-semibold text-white group relative"
                         style={{ backgroundColor: themeColor }}
                       >
-                        <p className="truncate">{ev.title}</p>
+                        <p className="truncate pr-4">{ev.title}</p>
                         <p className="text-[10px] opacity-80 mt-0.5">
                           {ev.time} • {ev.className}
                         </p>
+                        <button
+                          type="button"
+                          onClick={(e) => handleDeleteEvent(e, ev.id)}
+                          className="absolute top-1 right-1 opacity-70 hover:opacity-100"
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
                       </div>
                     ))}
                   </div>
@@ -403,25 +697,49 @@ export default function PortalLessonPlannerTab({ themeColor }) {
 
               {Array.from({ length: daysInMonth }, (_, i) => i + 1).map((day) => {
                 const cellDate = new Date(year, month, day);
-                const cellKey = formatDateKey(cellDate);
+                const cellKey = getLocalDateString(cellDate);
+                const isToday = cellKey === todayKey;
+                const isTomorrow = cellKey === tomorrowKey;
                 const dayEvents = visibleEvents.filter(
                   (ev) => ev.dateKey === cellKey
                 );
+
                 return (
                   <div
                     key={day}
                     onClick={() => openAddForDate(cellDate)}
-                    className="min-h-[96px] p-2 hover:bg-slate-50 cursor-pointer transition flex flex-col gap-1"
+                    className={`min-h-[96px] p-2 hover:bg-slate-50 cursor-pointer transition flex flex-col gap-1 ${
+                      isToday
+                        ? 'bg-emerald-50/40'
+                        : isTomorrow
+                          ? 'bg-indigo-50/30'
+                          : ''
+                    }`}
                   >
-                    <span className="text-xs font-semibold text-slate-700">
-                      {day}
-                    </span>
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="text-xs font-semibold text-slate-700">
+                        {day}
+                      </span>
+                      {isToday && (
+                        <span className="rounded bg-emerald-100 px-1.5 py-0.5 text-[9px] font-bold text-emerald-700">
+                          Hari Ini
+                        </span>
+                      )}
+                      {isTomorrow && (
+                        <span
+                          className="rounded px-1.5 py-0.5 text-[9px] font-bold text-white"
+                          style={{ backgroundColor: themeColor }}
+                        >
+                          Besok
+                        </span>
+                      )}
+                    </div>
                     {dayEvents.map((ev) => (
                       <div
                         key={ev.id}
                         className="rounded-md px-1.5 py-1 text-[10px] font-semibold text-white truncate"
                         style={{ backgroundColor: themeColor }}
-                        title={`${ev.title} (${ev.className})`}
+                        title={`${ev.title} (${ev.className} • ${ev.time})`}
                       >
                         {ev.title}
                       </div>
@@ -510,6 +828,13 @@ export default function PortalLessonPlannerTab({ themeColor }) {
               </button>
             </div>
 
+            {formError && (
+              <div className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700 flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 shrink-0" />
+                <span>{formError}</span>
+              </div>
+            )}
+
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">
@@ -540,13 +865,53 @@ export default function PortalLessonPlannerTab({ themeColor }) {
               <label className="block text-xs font-semibold text-slate-700 mb-1">
                 Kelas
               </label>
-              <input
-                type="text"
-                value={newClass}
-                onChange={(e) => setNewClass(e.target.value)}
-                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
-              />
+              {classes.length > 0 ? (
+                <select
+                  value={newClass}
+                  onChange={(e) => setNewClass(e.target.value)}
+                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm"
+                >
+                  {classes.map((cls) => (
+                    <option key={cls.id} value={cls.class_name}>
+                      {cls.class_name}
+                    </option>
+                  ))}
+                  <option value="All Classes">All Classes</option>
+                </select>
+              ) : (
+                <input
+                  type="text"
+                  value={newClass}
+                  onChange={(e) => setNewClass(e.target.value)}
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
+                />
+              )}
             </div>
+
+            {availableMissionsForClass.length > 0 && (
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Pilih dari Kurikulum Kelas (Opsional)
+                </label>
+                <select
+                  defaultValue=""
+                  onChange={(e) => {
+                    if (e.target.value) setNewTitle(e.target.value);
+                  }}
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs"
+                >
+                  <option value="">— Pilih materi misi —</option>
+                  {availableMissionsForClass.map((m) => (
+                    <option
+                      key={m.id}
+                      value={`${m.mission_number}: ${m.title}`}
+                    >
+                      {m.mission_number}: {m.title}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
 
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">
@@ -562,6 +927,19 @@ export default function PortalLessonPlannerTab({ themeColor }) {
               />
             </div>
 
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                Catatan (Opsional)
+              </label>
+              <input
+                type="text"
+                value={newNotes}
+                onChange={(e) => setNewNotes(e.target.value)}
+                placeholder="Catatan perlengkapan atau persiapan..."
+                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
+              />
+            </div>
+
             <div className="flex justify-end gap-2 pt-2">
               <button
                 type="button"
@@ -572,9 +950,11 @@ export default function PortalLessonPlannerTab({ themeColor }) {
               </button>
               <button
                 type="submit"
-                className="rounded-xl px-4 py-2 text-xs font-semibold text-white"
+                disabled={saving}
+                className="inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold text-white disabled:opacity-60"
                 style={{ backgroundColor: themeColor }}
               >
+                {saving && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                 Simpan Jadwal
               </button>
             </div>

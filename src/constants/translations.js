@@ -52,8 +52,8 @@ export const TRANSLATIONS = {
     addUnitBtn: '+ Tambah Unit Kurikulum',
     searchUnitPlaceholder: 'Cari unit kurikulum atau misi...',
     allTerms: 'Semua',
-    oddTerm: 'Ganjil',
-    evenTerm: 'Genap',
+    oddTerm: 'Semester 1',
+    evenTerm: 'Semester 2',
     learningPathway: 'Alur Pembelajaran',
 
     // Lesson Planner Tab
@@ -203,8 +203,8 @@ export const TRANSLATIONS = {
     addUnitBtn: '+ Add New Curriculum Unit',
     searchUnitPlaceholder: 'Search curriculum unit or mission...',
     allTerms: 'All',
-    oddTerm: 'Odd',
-    evenTerm: 'Even',
+    oddTerm: 'Semester 1',
+    evenTerm: 'Semester 2',
     learningPathway: 'Learning Pathway',
 
     // Lesson Planner Tab

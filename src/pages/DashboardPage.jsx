@@ -6,7 +6,6 @@ import {
   Check,
   Copy,
   ExternalLink,
-  Layers,
   Loader2,
   LogOut,
   Pencil,
@@ -107,12 +106,14 @@ export default function DashboardPage() {
       <header className="sticky top-0 z-30 bg-white/90 backdrop-blur border-b border-slate-200">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-xl bg-indigo-600 flex items-center justify-center text-white shadow-sm">
-              <Layers className="w-5 h-5" />
-            </div>
+            <img
+              src="/plego-logo.jpeg"
+              alt="Report Sekolah by Plego"
+              className="w-9 h-9 rounded-xl object-contain bg-white border border-slate-200/80 shadow-xs p-0.5 shrink-0"
+            />
             <div>
               <span className="text-base font-bold tracking-tight text-slate-900">
-                EduForge
+                Report Sekolah by Plego
               </span>
               <span className="hidden sm:inline-block ml-2 rounded-full bg-indigo-50 px-2 py-0.5 text-[11px] font-semibold text-indigo-700 border border-indigo-100">
                 SaaS Builder

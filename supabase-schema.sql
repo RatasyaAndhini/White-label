@@ -104,11 +104,11 @@ CREATE TABLE IF NOT EXISTS public.student_observations (
 ALTER TABLE public.student_observations
   ADD COLUMN IF NOT EXISTS observation_date DATE NOT NULL DEFAULT CURRENT_DATE;
 
--- Tabel curriculum_missions: unit misi kurikulum beserta embed PPT Canva & Video Google Drive
+-- Tabel curriculum_missions: unit misi kurikulum per kelas beserta embed PPT Canva & Video Google Drive
 CREATE TABLE IF NOT EXISTS public.curriculum_missions (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   project_id UUID NOT NULL REFERENCES public.school_projects(id) ON DELETE CASCADE,
-  class_id UUID REFERENCES public.classes(id) ON DELETE SET NULL,
+  class_id UUID REFERENCES public.classes(id) ON DELETE CASCADE,
   mission_number TEXT NOT NULL DEFAULT 'Misi 1',
   semester TEXT NOT NULL DEFAULT 'Ganjil' CHECK (semester IN ('Ganjil', 'Genap')),
   title TEXT NOT NULL,
@@ -117,6 +117,25 @@ CREATE TABLE IF NOT EXISTS public.curriculum_missions (
   drive_video_url TEXT DEFAULT '',
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+-- Tabel lesson_plans: jadwal mengajar permanen pada Lesson Planner & Dashboard
+CREATE TABLE IF NOT EXISTS public.lesson_plans (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  project_id UUID NOT NULL REFERENCES public.school_projects(id) ON DELETE CASCADE,
+  class_id UUID REFERENCES public.classes(id) ON DELETE SET NULL,
+  class_name TEXT NOT NULL DEFAULT '',
+  plan_date DATE NOT NULL,
+  plan_time TEXT NOT NULL DEFAULT '09:00',
+  title TEXT NOT NULL,
+  notes TEXT DEFAULT '',
+  created_by_id UUID,
+  created_by_name TEXT DEFAULT '',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- Pastikan kolom class_id tersedia (nullable untuk data lama) dengan FK ON DELETE CASCADE
+ALTER TABLE public.curriculum_missions
+  ADD COLUMN IF NOT EXISTS class_id UUID REFERENCES public.classes(id) ON DELETE CASCADE;
 
 -- Tabel learning_journals: rapor ekstrakurikuler yang dapat diedit Admin/Guru
 CREATE TABLE IF NOT EXISTS public.learning_journals (
@@ -196,6 +215,8 @@ CREATE INDEX IF NOT EXISTS idx_observations_project_id ON public.student_observa
 CREATE INDEX IF NOT EXISTS idx_observations_student_id ON public.student_observations(student_id);
 CREATE INDEX IF NOT EXISTS idx_observations_date ON public.student_observations(project_id, observation_date);
 CREATE INDEX IF NOT EXISTS idx_curriculum_missions_project_id ON public.curriculum_missions(project_id);
+CREATE INDEX IF NOT EXISTS idx_curriculum_missions_class_id ON public.curriculum_missions(class_id);
+CREATE INDEX IF NOT EXISTS idx_lesson_plans_project_date ON public.lesson_plans(project_id, plan_date);
 
 -- Trigger otomatis memperbarui updated_at pada student_observations
 CREATE OR REPLACE FUNCTION public.update_updated_at_column()
@@ -257,6 +278,7 @@ ALTER TABLE public.daily_attendance_records ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.school_announcements ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.academic_calendar_events ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.curriculum_missions ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.lesson_plans ENABLE ROW LEVEL SECURITY;
 
 -- 2A. school_projects: branding sekolah bisa dibaca untuk halaman login /s/:slug & /p/:slug/login
 DROP POLICY IF EXISTS "Public can view school_projects by slug" ON public.school_projects;
@@ -399,6 +421,17 @@ CREATE POLICY "Portal can access curriculum_missions"
   WITH CHECK (true);
 
 GRANT SELECT, INSERT, UPDATE, DELETE ON public.curriculum_missions TO anon, authenticated;
+
+-- 2G. Kebijakan RLS & GRANT untuk lesson_plans
+DROP POLICY IF EXISTS "Portal can access lesson_plans" ON public.lesson_plans;
+CREATE POLICY "Portal can access lesson_plans"
+  ON public.lesson_plans
+  FOR ALL
+  TO anon, authenticated
+  USING (true)
+  WITH CHECK (true);
+
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.lesson_plans TO anon, authenticated;
 
 -- ============================================================================
 -- 3. SUPABASE STORAGE BUCKET: school-logos

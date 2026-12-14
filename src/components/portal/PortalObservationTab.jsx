@@ -36,6 +36,7 @@ export default function PortalObservationTab({
   projectId,
   themeColor,
   classes,
+  missions = [],
   students,
   observations,
   selectedClass,
@@ -122,13 +123,43 @@ export default function PortalObservationTab({
       : students.filter((s) => s.class_name === selectedClass);
   }, [students, selectedClass]);
 
+  // Daftar opsi misi otomatis menyesuaikan kelas dari siswa yang sedang diobservasi
+  const missionOptionsForStudent = useMemo(() => {
+    if (!observeStudent) return MISSION_OPTIONS;
+    const matchedClass = classes.find(
+      (c) =>
+        c.id === observeStudent.class_id ||
+        c.class_name === observeStudent.class_name
+    );
+    const classMissions = matchedClass
+      ? missions.filter((m) => m.class_id === matchedClass.id)
+      : [];
+    if (classMissions.length > 0) {
+      return classMissions.map((m) => `${m.mission_number}: ${m.title}`);
+    }
+    return MISSION_OPTIONS;
+  }, [observeStudent, classes, missions]);
+
   const openObserveModal = (student) => {
     const todayObs = todayObservationByStudent[student.id];
     const latestObs = latestObservationByStudent[student.id];
+    const matchedClass = classes.find(
+      (c) => c.id === student.class_id || c.class_name === student.class_name
+    );
+    const classMissions = matchedClass
+      ? missions.filter((m) => m.class_id === matchedClass.id)
+      : [];
+    const defaultMission =
+      classMissions.length > 0
+        ? `${classMissions[0].mission_number}: ${classMissions[0].title}`
+        : 'Misi 1';
+
     setObsError('');
     setObserveStudent(student);
     setAttendanceStatus(todayObs?.attendance_status || 'Hadir');
-    setMissionName(todayObs?.mission_name || latestObs?.mission_name || 'Misi 1');
+    setMissionName(
+      todayObs?.mission_name || latestObs?.mission_name || defaultMission
+    );
     setObservationNotes(todayObs?.observation_notes || '');
     setGdriveUrl(todayObs?.gdrive_photo_url || '');
     setIsPublished(Boolean(todayObs?.is_published_to_parent));
@@ -627,7 +658,10 @@ export default function PortalObservationTab({
                   onChange={(e) => setMissionName(e.target.value)}
                   className="w-full rounded-xl border border-slate-200 px-3 py-1.5 text-sm"
                 >
-                  {MISSION_OPTIONS.map((m) => (
+                  {!missionOptionsForStudent.includes(missionName) && missionName && (
+                    <option value={missionName}>{missionName}</option>
+                  )}
+                  {missionOptionsForStudent.map((m) => (
                     <option key={m} value={m}>
                       {m}
                     </option>
