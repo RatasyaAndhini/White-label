@@ -3,11 +3,30 @@ import { TRANSLATIONS } from '../constants/translations';
 
 const LanguageContext = createContext(null);
 
+function readStoredLang() {
+  try {
+    const saved = localStorage.getItem('app_lang');
+    return saved === 'EN' ? 'EN' : 'ID';
+  } catch {
+    return 'ID';
+  }
+}
+
 export function LanguageProvider({ children }) {
-  const [lang, setLang] = useState('ID'); // 'ID' | 'EN'
+  const [lang, setLangState] = useState(readStoredLang); // 'ID' | 'EN'
+
+  const setLang = (nextLang) => {
+    const normalized = nextLang === 'EN' ? 'EN' : 'ID';
+    setLangState(normalized);
+    try {
+      localStorage.setItem('app_lang', normalized);
+    } catch {
+      // ignore storage errors
+    }
+  };
 
   const toggleLanguage = () => {
-    setLang((prev) => (prev === 'ID' ? 'EN' : 'ID'));
+    setLang(lang === 'ID' ? 'EN' : 'ID');
   };
 
   const t = (key) => {

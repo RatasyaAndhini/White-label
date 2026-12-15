@@ -286,7 +286,7 @@ export default function PortalLearningJournalTab({
               className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
             >
               <Pencil className="w-3.5 h-3.5 text-indigo-600" />
-              Edit Jurnal
+              {t('editJournalBtn')}
             </button>
           )}
 
@@ -337,12 +337,12 @@ export default function PortalLearningJournalTab({
                 className="inline-flex items-center gap-1 rounded-xl border border-slate-200 px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
               >
                 <X className="w-3.5 h-3.5" />
-                Batal
+                {t('cancel')}
               </button>
               <button
                 type="submit"
                 disabled={saving}
-                className="inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold text-white shadow-xs"
+                className="btn-tactile inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold text-white shadow-xs"
                 style={{ backgroundColor: themeColor }}
               >
                 {saving ? (
@@ -350,7 +350,7 @@ export default function PortalLearningJournalTab({
                 ) : (
                   <Save className="w-3.5 h-3.5" />
                 )}
-                Simpan Perubahan
+                {t('saveChanges')}
               </button>
             </div>
           </div>
@@ -385,7 +385,7 @@ export default function PortalLearningJournalTab({
           <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <label className="text-xs font-bold uppercase tracking-wider text-slate-700">
-                Rekap Kehadiran Siswa
+                {t('attendanceRecapTitle')}
               </label>
               <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-600 cursor-pointer">
                 <input
@@ -398,24 +398,33 @@ export default function PortalLearningJournalTab({
                   }}
                   className="rounded border-slate-300 text-indigo-600"
                 />
-                Sesuaikan angka rekap manual
+                {t('manualOverrideLabel')}
               </label>
             </div>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-              {['Hadir', 'Sakit', 'Izin', 'Alpha'].map((st) => (
-                <div key={st}>
+              {[
+                { key: 'Hadir', label: t('statusHadir') },
+                { key: 'Sakit', label: t('statusSakit') },
+                { key: 'Izin', label: t('statusIzin') },
+                { key: 'Alpha', label: t('statusAlpha') },
+              ].map((item) => (
+                <div key={item.key}>
                   <label className="block text-[11px] font-semibold text-slate-500 mb-1">
-                    {st}
+                    {item.label}
                   </label>
                   <input
                     type="number"
                     min={0}
                     disabled={!useManualAtt}
-                    value={useManualAtt ? editAtt[st] : autoAttendanceRecap[st]}
+                    value={
+                      useManualAtt
+                        ? editAtt[item.key]
+                        : autoAttendanceRecap[item.key]
+                    }
                     onChange={(e) =>
                       setEditAtt((prev) => ({
                         ...prev,
-                        [st]: Math.max(0, Number(e.target.value) || 0),
+                        [item.key]: Math.max(0, Number(e.target.value) || 0),
                       }))
                     }
                     className="w-full rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-sm font-bold text-slate-900 disabled:bg-slate-100 disabled:text-slate-500"
@@ -545,7 +554,7 @@ export default function PortalLearningJournalTab({
                 className="btn-tactile inline-flex items-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-100 disabled:opacity-50"
               >
                 <Sparkles className="w-3.5 h-3.5" />
-                Tarik Ringkasan dari Observasi
+                {t('pullObsSummaryBtn')}
               </button>
             </div>
             <textarea
@@ -609,37 +618,37 @@ export default function PortalLearningJournalTab({
               <div className="flex items-center gap-2">
                 <ClipboardCheck className="w-4 h-4 text-emerald-600" />
                 <h4 className="text-xs font-bold uppercase tracking-wider text-slate-700">
-                  Rekap Kehadiran Siswa
+                  {t('attendanceRecapTitle')}
                 </h4>
               </div>
               <span className="text-[11px] text-slate-400">
                 {manualAttendanceOverride
-                  ? 'Disesuaikan oleh Admin/Guru'
-                  : 'Otomatis dari Absensi & Observasi'}
+                  ? t('manualOverrideHint')
+                  : t('autoFromObs')}
               </span>
             </div>
             <div className="stagger-children grid grid-cols-2 sm:grid-cols-4 gap-3">
               {[
                 {
-                  label: 'Hadir',
+                  label: t('statusHadir'),
                   value: displayAttendance.Hadir,
                   cls: 'bg-emerald-50 border-emerald-200 text-emerald-800',
                   num: 'text-emerald-700',
                 },
                 {
-                  label: 'Sakit',
+                  label: t('statusSakit'),
                   value: displayAttendance.Sakit,
                   cls: 'bg-sky-50 border-sky-200 text-sky-800',
                   num: 'text-sky-700',
                 },
                 {
-                  label: 'Izin',
+                  label: t('statusIzin'),
                   value: displayAttendance.Izin,
                   cls: 'bg-amber-50 border-amber-200 text-amber-800',
                   num: 'text-amber-700',
                 },
                 {
-                  label: 'Alpha',
+                  label: t('statusAlpha'),
                   value: displayAttendance.Alpha,
                   cls: 'bg-rose-50 border-rose-200 text-rose-800',
                   num: 'text-rose-700',

@@ -133,6 +133,24 @@ export const TRANSLATIONS = {
     noClassAssigned: 'Semua / Belum di-assign',
     saveAccount: 'Simpan Akun',
 
+    // Attendance statuses & common actions
+    statusHadir: 'Hadir',
+    statusSakit: 'Sakit',
+    statusIzin: 'Izin',
+    statusAlpha: 'Alpha',
+    statusObserved: 'Sudah Diobservasi',
+    statusNotMarked: 'Belum Diabsen',
+    saveChanges: 'Simpan Perubahan',
+    editJournalBtn: 'Edit Jurnal',
+    pullObsSummaryBtn: 'Tarik Ringkasan dari Observasi',
+    attendanceRecapTitle: 'Rekap Kehadiran Siswa',
+    autoFromObs: 'Otomatis dari Absensi & Observasi',
+    manualOverrideLabel: 'Sesuaikan angka rekap manual',
+    manualOverrideHint: 'Disesuaikan oleh Admin/Guru',
+    noScheduleToday: 'Tidak ada jadwal mengajar hari ini',
+    createNewProjectBtn: 'Buat Project Sekolah Baru',
+    poweredByPlego: 'Powered by Plego',
+
     // Parent Portal
     parentPortalBadge: 'PORTAL ORANG TUA',
     childPortfolioTab: 'Portofolio Anak',
@@ -282,6 +300,24 @@ export const TRANSLATIONS = {
     assignedClassLabel: 'Assign to Class',
     noClassAssigned: 'All / Unassigned',
     saveAccount: 'Save Account',
+
+    // Attendance statuses & common actions
+    statusHadir: 'Present',
+    statusSakit: 'Sick',
+    statusIzin: 'Excused',
+    statusAlpha: 'Absent',
+    statusObserved: 'Observed',
+    statusNotMarked: 'Not Marked',
+    saveChanges: 'Save Changes',
+    editJournalBtn: 'Edit Journal',
+    pullObsSummaryBtn: 'Pull Summary from Observations',
+    attendanceRecapTitle: 'Student Attendance Recap',
+    autoFromObs: 'Auto-synced from Attendance & Observation',
+    manualOverrideLabel: 'Adjust recap numbers manually',
+    manualOverrideHint: 'Adjusted by Admin/Tutor',
+    noScheduleToday: 'No teaching schedule today',
+    createNewProjectBtn: 'Create New School Project',
+    poweredByPlego: 'Powered by Plego',
 
     // Parent Portal
     parentPortalBadge: 'PARENT PORTAL',

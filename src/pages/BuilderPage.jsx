@@ -13,6 +13,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { useLanguage } from '../context/LanguageContext';
 import { supabase, supabaseAuthCreator } from '../lib/supabase';
 import {
   DEFAULT_ENABLED_FEATURES,
@@ -24,6 +25,7 @@ import { generateSlug } from '../utils/slug';
 import { formatTitleCaseInput, toTitleCase } from '../utils/text';
 import FeatureIcon from '../components/FeatureIcon';
 import SchoolLogo from '../components/SchoolLogo';
+import LanguageToggleButton from '../components/LanguageToggleButton';
 import PasswordInput from '../components/PasswordInput';
 import BuilderLivePreview from '../components/BuilderLivePreview';
 
@@ -32,6 +34,8 @@ export default function BuilderPage() {
   const isEditMode = Boolean(id);
   const navigate = useNavigate();
   const { user } = useAuth();
+  const { lang } = useLanguage();
+  const isEn = lang === 'EN';
 
   const [schoolName, setSchoolName] = useState('');
   const [slug, setSlug] = useState('');
@@ -340,32 +344,45 @@ export default function BuilderPage() {
             </Link>
             <div className="min-w-0">
               <h1 className="text-sm sm:text-base font-bold text-slate-900 truncate">
-                {isEditMode ? 'Edit Konfigurasi Sekolah' : 'Buat Project Sekolah Baru'}
+                {isEditMode
+                  ? isEn
+                    ? 'Edit School Configuration'
+                    : 'Edit Konfigurasi Sekolah'
+                  : isEn
+                    ? 'Create New School Project'
+                    : 'Buat Project Sekolah Baru'}
               </h1>
               <p className="hidden sm:block text-xs text-slate-500">
-                Atur branding, URL slug, &amp; modul di kiri — lihat hasil instan di kanan
+                {isEn
+                  ? 'Configure branding, URL slug & modules on the left — instant preview on the right'
+                  : 'Atur branding, URL slug, & modul di kiri — lihat hasil instan di kanan'}
               </p>
             </div>
           </div>
 
-          <button
-            type="button"
-            disabled={saving}
-            onClick={handleSaveAndPublish}
-            className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2 text-xs sm:text-sm font-semibold text-white shadow-sm hover:bg-indigo-700 disabled:opacity-60 transition shrink-0"
-          >
-            {saving ? (
-              <>
-                <Loader2 className="w-4 h-4 animate-spin" />
-                Menyimpan...
-              </>
-            ) : (
-              <>
-                <Rocket className="w-4 h-4" />
-                Simpan &amp; Publikasikan Project
-              </>
-            )}
-          </button>
+          <div className="flex items-center gap-2.5 shrink-0">
+            <LanguageToggleButton />
+            <button
+              type="button"
+              disabled={saving}
+              onClick={handleSaveAndPublish}
+              className="btn-tactile inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2 text-xs sm:text-sm font-semibold text-white shadow-sm hover:bg-indigo-700 disabled:opacity-60 shrink-0"
+            >
+              {saving ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  {isEn ? 'Saving...' : 'Menyimpan...'}
+                </>
+              ) : (
+                <>
+                  <Rocket className="w-4 h-4" />
+                  {isEn
+                    ? 'Save & Publish Project'
+                    : 'Simpan & Publikasikan Project'}
+                </>
+              )}
+            </button>
+          </div>
         </div>
       </header>
 

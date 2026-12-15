@@ -47,7 +47,16 @@ export default function PortalObservationTab({
   onStudentDeleted,
   onObservationSaved,
 }) {
-  const { t } = useLanguage();
+  const { lang, t } = useLanguage();
+  const isEn = lang === 'EN';
+
+  const statusLabel = (st) => {
+    if (st === 'Hadir') return t('statusHadir');
+    if (st === 'Sakit') return t('statusSakit');
+    if (st === 'Izin') return t('statusIzin');
+    if (st === 'Alpha') return t('statusAlpha');
+    return st;
+  };
 
   const [filterMode, setFilterMode] = useState('ALL');
   const [searchQuery, setSearchQuery] = useState('');
@@ -549,7 +558,9 @@ export default function PortalObservationTab({
                     <span
                       className={`inline-flex items-center rounded-md border px-2 py-0.5 text-[11px] font-semibold ${attBadgeClass}`}
                     >
-                      {attStatus ? `Absen: ${attStatus}` : 'Belum Diabsen'}
+                      {attStatus
+                        ? `${isEn ? 'Status' : 'Absen'}: ${statusLabel(attStatus)}`
+                        : t('statusNotMarked')}
                     </span>
                     <span className="rounded-md bg-indigo-50 px-2 py-0.5 text-[11px] font-semibold text-indigo-700">
                       {obs?.mission_name || latestObs?.mission_name || t('noMissionYet')}
@@ -640,7 +651,9 @@ export default function PortalObservationTab({
             {/* Langkah 1: Absensi Siswa */}
             <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 space-y-2">
               <label className="block text-xs font-bold text-slate-800">
-                1. Absensi Siswa Hari Ini
+                {isEn
+                  ? "1. Today's Student Attendance"
+                  : '1. Absensi Siswa Hari Ini'}
               </label>
               <div className="grid grid-cols-4 gap-2">
                 {DAILY_ATTENDANCE_STATUSES.map((st) => {
@@ -664,7 +677,7 @@ export default function PortalObservationTab({
                           : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-100'
                       }`}
                     >
-                      {st}
+                      {statusLabel(st)}
                     </button>
                   );
                 })}

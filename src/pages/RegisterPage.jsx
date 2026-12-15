@@ -2,12 +2,16 @@ import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { ArrowRight, CheckCircle2, Loader2, Lock, Mail, User } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { useLanguage } from '../context/LanguageContext';
 import SupabaseConfigNotice from '../components/SupabaseConfigNotice';
+import LanguageToggleButton from '../components/LanguageToggleButton';
 import PasswordInput from '../components/PasswordInput';
 
 export default function RegisterPage() {
   const navigate = useNavigate();
   const { user, signUp } = useAuth();
+  const { lang } = useLanguage();
+  const isEn = lang === 'EN';
 
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
@@ -66,8 +70,11 @@ export default function RegisterPage() {
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 flex flex-col justify-center py-12 px-4 sm:px-6 lg:px-8">
-      <div className="sm:mx-auto sm:w-full sm:max-w-md">
+    <div className="min-h-screen bg-slate-50 flex flex-col justify-center py-12 px-4 sm:px-6 lg:px-8 relative">
+      <div className="absolute top-4 right-4">
+        <LanguageToggleButton />
+      </div>
+      <div className="animate-fadeInUp sm:mx-auto sm:w-full sm:max-w-md">
         <div className="flex items-center justify-center gap-3">
           <img
             src="/plego-icon.png"
@@ -79,10 +86,12 @@ export default function RegisterPage() {
           </span>
         </div>
         <h1 className="mt-5 text-center text-2xl font-bold tracking-tight text-slate-900">
-          Buat Akun Builder Baru
+          {isEn ? 'Create New Builder Account' : 'Buat Akun Builder Baru'}
         </h1>
         <p className="mt-1.5 text-center text-sm text-slate-500">
-          Mulai bangun web sekolah &amp; LMS white-label dalam hitungan menit
+          {isEn
+            ? 'Start building white-label school & LMS portals in minutes'
+            : 'Mulai bangun web sekolah & LMS white-label dalam hitungan menit'}
         </p>
       </div>
 

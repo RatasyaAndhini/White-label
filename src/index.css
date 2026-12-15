@@ -29,109 +29,178 @@
 
 /* =====================================================================
    GLOBAL ANIMATIONS & MICRO-INTERACTIONS (60fps, hardware-accelerated)
+   PENTING: fadeInUp berakhir di `transform: none` dengan fill-mode `backwards`
+   agar TIDAK menyisakan containing block yang merusak modal `position: fixed`.
    ===================================================================== */
 
-@keyframes modalPopIn {
-  0% {
+@keyframes backdropFade {
+  from {
     opacity: 0;
-    transform: scale(0.95) translateY(8px);
   }
-  100% {
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes modalPopIn {
+  from {
+    opacity: 0;
+    transform: scale(0.92) translateY(12px);
+  }
+  to {
     opacity: 1;
     transform: scale(1) translateY(0);
   }
 }
 
-@keyframes backdropFade {
-  0% {
-    opacity: 0;
-  }
-  100% {
-    opacity: 1;
-  }
-}
-
 @keyframes fadeInUp {
-  0% {
+  from {
     opacity: 0;
     transform: translateY(10px);
   }
-  100% {
+  to {
     opacity: 1;
-    transform: translateY(0);
+    transform: none;
   }
 }
 
 @keyframes progressFill {
-  0% {
+  from {
     transform: scaleX(0);
   }
-  100% {
+  to {
     transform: scaleX(1);
   }
 }
 
+@keyframes shimmer {
+  0% {
+    background-position: -200% 0;
+  }
+  100% {
+    background-position: 200% 0;
+  }
+}
+
+@keyframes subtleFloat {
+  0%, 100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-2px);
+  }
+}
+
 @layer utilities {
-  /* Smooth card hover lift & tactile press */
-  .card-lift {
-    transition: transform 200ms ease-out, box-shadow 200ms ease-out, border-color 200ms ease-out;
-    will-change: transform;
-  }
-  .card-lift:hover {
-    transform: translateY(-2px) scale(1.008);
-    box-shadow:
-      0 10px 18px -4px rgba(15, 23, 42, 0.08),
-      0 4px 6px -4px rgba(15, 23, 42, 0.05);
-  }
-  .card-lift:active {
-    transform: scale(0.99);
-  }
-
-  /* Tab & page content entrance */
+  /* Page & tab entrance — fill-mode backwards + transform: none mencegah bug fixed modal */
   .animate-fadeInUp {
-    animation: fadeInUp 260ms ease-out both;
+    animation: fadeInUp 0.3s cubic-bezier(0.16, 1, 0.3, 1) backwards;
   }
 
-  /* Staggered card entrance (ringan, maksimal 8 anak pertama) */
+  /* Staggered card cascade (jeda 40ms–240ms) */
   .stagger-children > * {
-    animation: fadeInUp 280ms ease-out both;
+    animation: fadeInUp 0.32s cubic-bezier(0.16, 1, 0.3, 1) backwards;
   }
-  .stagger-children > *:nth-child(1) { animation-delay: 20ms; }
-  .stagger-children > *:nth-child(2) { animation-delay: 55ms; }
-  .stagger-children > *:nth-child(3) { animation-delay: 90ms; }
-  .stagger-children > *:nth-child(4) { animation-delay: 125ms; }
-  .stagger-children > *:nth-child(5) { animation-delay: 160ms; }
-  .stagger-children > *:nth-child(6) { animation-delay: 195ms; }
-  .stagger-children > *:nth-child(7) { animation-delay: 230ms; }
-  .stagger-children > *:nth-child(8) { animation-delay: 265ms; }
+  .stagger-children > *:nth-child(1) { animation-delay: 40ms; }
+  .stagger-children > *:nth-child(2) { animation-delay: 80ms; }
+  .stagger-children > *:nth-child(3) { animation-delay: 120ms; }
+  .stagger-children > *:nth-child(4) { animation-delay: 160ms; }
+  .stagger-children > *:nth-child(5) { animation-delay: 200ms; }
+  .stagger-children > *:nth-child(6) { animation-delay: 240ms; }
+  .stagger-children > *:nth-child(n+7) { animation-delay: 240ms; }
 
-  /* Tactile button press */
+  /* Interactive Hover Lift & Glow */
+  .card-lift,
+  .card-interactive {
+    transition:
+      transform 0.22s cubic-bezier(0.16, 1, 0.3, 1),
+      box-shadow 0.22s ease,
+      border-color 0.22s ease;
+  }
+  .card-lift:hover,
+  .card-interactive:hover {
+    transform: translateY(-4px);
+    box-shadow:
+      0 12px 24px -6px rgba(15, 23, 42, 0.1),
+      0 4px 8px -4px rgba(15, 23, 42, 0.06);
+  }
+  .card-lift:active,
+  .card-interactive:active {
+    transform: translateY(-1px) scale(0.99);
+  }
+
+  /* Tactile Button & Pill Switcher */
   .btn-tactile {
-    transition: transform 120ms ease-out, opacity 150ms ease-out, background-color 150ms ease-out;
+    transition:
+      transform 0.16s cubic-bezier(0.16, 1, 0.3, 1),
+      background-color 0.2s ease,
+      border-color 0.2s ease,
+      color 0.2s ease,
+      box-shadow 0.2s ease,
+      opacity 0.2s ease;
   }
   .btn-tactile:active {
-    transform: scale(0.98);
+    transform: scale(0.96);
   }
 
-  /* Progress bar smooth fill */
+  /* Progress bar smooth fill (Skill Ladder & Learning Garden) */
   .progress-bar-smooth {
     transform-origin: left center;
-    animation: progressFill 650ms cubic-bezier(0.22, 1, 0.36, 1) both;
-    transition: width 500ms cubic-bezier(0.22, 1, 0.36, 1);
+    animation: progressFill 0.7s cubic-bezier(0.16, 1, 0.3, 1) both;
+    transition: width 0.7s cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  /* Skeleton loading shimmer */
+  .skeleton-shimmer {
+    background: linear-gradient(90deg, #f1f5f9 25%, #e2e8f0 50%, #f1f5f9 75%);
+    background-size: 200% 100%;
+    animation: shimmer 1.4s ease-in-out infinite;
+  }
+
+  /* Subtle floating badge / accent */
+  .animate-subtle-float {
+    animation: subtleFloat 3s ease-in-out infinite;
+  }
+
+  /* Subtle icon hover tilt */
+  .icon-hover-tilt {
+    transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  .group:hover .icon-hover-tilt {
+    transform: translateX(2px) rotate(-4deg);
   }
 }
 
 .modal-pop-in {
-  animation: modalPopIn 200ms ease-out both;
+  animation: modalPopIn 0.26s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
-/* Otomatis aktif pada seluruh pop-up modal overlay & cegah scroll bocor ke background */
+/* =====================================================================
+   POP-UP MODAL OVERLAY & POP CARD SPRING ANIMATION (GLOBAL)
+   Berlaku otomatis untuk seluruh modal di Dashboard, Builder & Portal
+   ===================================================================== */
 div.fixed.inset-0 {
-  animation: backdropFade 180ms ease-out both;
+  backdrop-filter: blur(2px);
+  -webkit-backdrop-filter: blur(2px);
+  animation: backdropFade 0.2s ease-out forwards;
   overscroll-behavior: contain;
 }
 
 div.fixed.inset-0 > * {
-  animation: modalPopIn 200ms ease-out both;
+  animation: modalPopIn 0.26s cubic-bezier(0.16, 1, 0.3, 1) both;
   overscroll-behavior: contain;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-fadeInUp,
+  .stagger-children > *,
+  .modal-pop-in,
+  .progress-bar-smooth,
+  .skeleton-shimmer,
+  .animate-subtle-float,
+  div.fixed.inset-0,
+  div.fixed.inset-0 > * {
+    animation: none !important;
+    transition: none !important;
+  }
 }

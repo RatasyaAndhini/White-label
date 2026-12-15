@@ -559,8 +559,8 @@ export default function ParentPortalPage({
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-              <div className="rounded-2xl border border-slate-200 bg-white p-5">
+            <div className="stagger-children grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <div className="card-lift rounded-2xl border border-slate-200 bg-white p-5">
                 <p className="text-xs font-medium text-slate-500">
                   {t('observationNotesCard')}
                 </p>
@@ -645,18 +645,18 @@ export default function ParentPortalPage({
 
                   {/* Rekap Total 1 Semester */}
                   <div className="lg:col-span-7 space-y-3">
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-                      <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3 text-center">
+                    <div className="stagger-children grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                      <div className="card-lift rounded-xl border border-emerald-200 bg-emerald-50/70 p-3 text-center">
                         <p className="text-[11px] font-medium text-emerald-700">
-                          Hadir
+                          {t('statusHadir')}
                         </p>
                         <p className="text-lg font-bold text-emerald-900 mt-0.5">
                           {semesterRecap.Hadir}x
                         </p>
                       </div>
-                      <div className="rounded-xl border border-sky-200 bg-sky-50/70 p-3 text-center">
+                      <div className="card-lift rounded-xl border border-sky-200 bg-sky-50/70 p-3 text-center">
                         <p className="text-[11px] font-medium text-sky-700">
-                          Sakit
+                          {t('statusSakit')}
                         </p>
                         <p className="text-lg font-bold text-sky-900 mt-0.5">
                           {semesterRecap.Sakit}x

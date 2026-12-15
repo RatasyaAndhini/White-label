@@ -27,9 +27,14 @@ export default function PortalDashboardTab({
   onNavigateTab,
   onQuickLogStudent,
 }) {
-  const { t } = useLanguage();
+  const { lang, t } = useLanguage();
+  const isEn = lang === 'EN';
   const greetingName =
-    role === 'ADMIN' ? `${schoolName} Admin` : 'Tutor / Fasilitator';
+    role === 'ADMIN'
+      ? `${schoolName} Admin`
+      : isEn
+        ? 'Tutor / Facilitator'
+        : 'Tutor / Fasilitator';
 
   const todayStr = getLocalDateString();
   const workday = isWorkday();
@@ -174,7 +179,7 @@ export default function PortalDashboardTab({
       </div>
 
       {/* 4 Kartu Statistik */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="stagger-children grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         {stats.map((stat) => {
           const Icon = stat.icon;
           return (
@@ -221,10 +226,12 @@ export default function PortalDashboardTab({
           {todaySchedules.length === 0 ? (
             <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50/70 p-6 text-center space-y-1.5">
               <p className="text-xs font-semibold text-slate-600">
-                Tidak ada jadwal mengajar hari ini
+                {t('noScheduleToday')}
               </p>
               <p className="text-[11px] text-slate-400">
-                Tambahkan jadwal baru melalui tab Lesson Planner agar tampil di sini.
+                {isEn
+                  ? 'Add a new schedule in the Lesson Planner tab to display it here.'
+                  : 'Tambahkan jadwal baru melalui tab Lesson Planner agar tampil di sini.'}
               </p>
             </div>
           ) : (
@@ -268,8 +275,12 @@ export default function PortalDashboardTab({
               </h3>
               <p className="text-[11px] text-slate-400 mt-0.5">
                 {workday
-                  ? `Tanggal: ${todayStr} (Senin–Jumat)`
-                  : `Akhir Pekan (${todayStr}) — Di luar jadwal reguler`}
+                  ? isEn
+                    ? `Date: ${todayStr} (Mon–Fri)`
+                    : `Tanggal: ${todayStr} (Senin–Jumat)`
+                  : isEn
+                    ? `Weekend (${todayStr}) — Outside regular schedule`
+                    : `Akhir Pekan (${todayStr}) — Di luar jadwal reguler`}
               </p>
             </div>
             <span className="rounded-full bg-amber-50 border border-amber-200 px-2.5 py-0.5 text-[11px] font-semibold text-amber-700">

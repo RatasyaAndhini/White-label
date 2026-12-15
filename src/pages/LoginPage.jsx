@@ -2,12 +2,16 @@ import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { ArrowRight, Loader2, Lock, Mail } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { useLanguage } from '../context/LanguageContext';
 import SupabaseConfigNotice from '../components/SupabaseConfigNotice';
+import LanguageToggleButton from '../components/LanguageToggleButton';
 import PasswordInput from '../components/PasswordInput';
 
 export default function LoginPage() {
   const navigate = useNavigate();
   const { user, signIn } = useAuth();
+  const { lang } = useLanguage();
+  const isEn = lang === 'EN';
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -46,8 +50,11 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 flex flex-col justify-center py-12 px-4 sm:px-6 lg:px-8">
-      <div className="sm:mx-auto sm:w-full sm:max-w-md">
+    <div className="min-h-screen bg-slate-50 flex flex-col justify-center py-12 px-4 sm:px-6 lg:px-8 relative">
+      <div className="absolute top-4 right-4">
+        <LanguageToggleButton />
+      </div>
+      <div className="animate-fadeInUp sm:mx-auto sm:w-full sm:max-w-md">
         <div className="flex items-center justify-center gap-3">
           <img
             src="/plego-icon.png"
@@ -59,10 +66,12 @@ export default function LoginPage() {
           </span>
         </div>
         <h1 className="mt-5 text-center text-2xl font-bold tracking-tight text-slate-900">
-          Masuk ke Builder Workspace
+          {isEn ? 'Sign in to Builder Workspace' : 'Masuk ke Builder Workspace'}
         </h1>
         <p className="mt-1.5 text-center text-sm text-slate-500">
-          Kelola platform LMS &amp; portal sekolah white-label Anda
+          {isEn
+            ? 'Manage your white-label school LMS & portal platform'
+            : 'Kelola platform LMS & portal sekolah white-label Anda'}
         </p>
       </div>
 

@@ -15,14 +15,18 @@ import {
   Trash2,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { useLanguage } from '../context/LanguageContext';
 import { supabase } from '../lib/supabase';
 import { countEnabledFeatures, FEATURE_MODULES } from '../constants/features';
 import { generateSlug } from '../utils/slug';
 import SchoolLogo from '../components/SchoolLogo';
+import LanguageToggleButton from '../components/LanguageToggleButton';
 import SupabaseConfigNotice from '../components/SupabaseConfigNotice';
 
 export default function DashboardPage() {
   const { user, signOut } = useAuth();
+  const { lang, t } = useLanguage();
+  const isEn = lang === 'EN';
   const navigate = useNavigate();
 
   const [projects, setProjects] = useState([]);
@@ -132,38 +136,42 @@ export default function DashboardPage() {
               </div>
             </div>
 
+            <LanguageToggleButton />
+
             <button
               type="button"
               onClick={handleLogout}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 hover:text-slate-900 transition"
+              className="btn-tactile inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 hover:text-slate-900"
             >
               <LogOut className="w-3.5 h-3.5" />
-              Keluar
+              {t('logout')}
             </button>
           </div>
         </div>
       </header>
 
       {/* Main Content */}
-      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-8">
+      <main className="animate-fadeInUp flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-8">
         <SupabaseConfigNotice />
 
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-8">
           <div>
             <h1 className="text-2xl font-bold tracking-tight text-slate-900">
-              Daftar Project Sekolah
+              {isEn ? 'School Projects' : 'Daftar Project Sekolah'}
             </h1>
             <p className="mt-1 text-sm text-slate-500">
-              Kelola instansi sekolah white-label, salin link portal Admin/Guru &amp; Portal Orang Tua untuk dibagikan.
+              {isEn
+                ? 'Manage white-label school instances and share the unified portal link for Admin, Tutors & Parents.'
+                : 'Kelola instansi sekolah white-label dan bagikan link portal terpadu untuk Admin, Guru & Orang Tua.'}
             </p>
           </div>
 
           <Link
             to="/builder/new"
-            className="inline-flex items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-indigo-700 transition shrink-0"
+            className="btn-tactile group inline-flex items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-indigo-700 shrink-0"
           >
-            <Plus className="w-4 h-4" />
-            Add Project
+            <Plus className="w-4 h-4 icon-hover-tilt" />
+            {isEn ? 'Add Project' : 'Tambah Project'}
           </Link>
         </div>
 
@@ -175,20 +183,20 @@ export default function DashboardPage() {
         )}
 
         {loading ? (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+          <div className="stagger-children grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
             {[1, 2, 3].map((item) => (
               <div
                 key={item}
-                className="h-64 rounded-2xl border border-slate-200 bg-white p-6 animate-pulse flex flex-col justify-between"
+                className="h-64 rounded-2xl border border-slate-200 bg-white p-6 flex flex-col justify-between"
               >
                 <div className="flex items-center gap-3.5">
-                  <div className="w-12 h-12 rounded-xl bg-slate-200" />
+                  <div className="w-12 h-12 rounded-xl skeleton-shimmer" />
                   <div className="space-y-2 flex-1">
-                    <div className="h-4 bg-slate-200 rounded w-2/3" />
-                    <div className="h-3 bg-slate-100 rounded w-1/3" />
+                    <div className="h-4 skeleton-shimmer rounded w-2/3" />
+                    <div className="h-3 skeleton-shimmer rounded w-1/3" />
                   </div>
                 </div>
-                <div className="h-16 bg-slate-100 rounded-xl w-full" />
+                <div className="h-16 skeleton-shimmer rounded-xl w-full" />
               </div>
             ))}
           </div>
@@ -212,7 +220,7 @@ export default function DashboardPage() {
             </Link>
           </div>
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+          <div className="stagger-children grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
             {projects.map((project) => {
               const activeCount = countEnabledFeatures(project.enabled_features);
               const formattedDate = new Date(project.created_at).toLocaleDateString(
