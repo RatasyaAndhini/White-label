@@ -13,8 +13,7 @@ export const TRANSLATIONS = {
     tabDashboard: 'Dashboard',
     tabCurriculum: 'Kurikulum',
     tabPlanner: 'Lesson Planner',
-    tabObservation: 'Observasi & Checklist',
-    tabAttendance: 'Absensi Harian',
+    tabObservation: 'Absensi & Observasi',
     tabJournal: 'Learning Journal',
     tabInfoCalendar: 'Info & Kalender',
     tabAccounts: 'Kelola Akun',
@@ -96,7 +95,7 @@ export const TRANSLATIONS = {
     parentPasswordLabel: 'Password Awal Orang Tua',
     saveChildAndParent: 'Simpan Anak & Buat Akun Orang Tua',
     cancel: 'Batal',
-    saveObservation: 'Simpan Observasi',
+    saveObservation: 'Simpan Absensi & Observasi',
 
     // Learning Journal Tab
     journalTitle: 'Learning Journal (Rapor Ekstrakurikuler)',
@@ -164,8 +163,7 @@ export const TRANSLATIONS = {
     tabDashboard: 'Dashboard',
     tabCurriculum: 'Curriculum',
     tabPlanner: 'Lesson Planner',
-    tabObservation: 'Observation & Checklist',
-    tabAttendance: 'Daily Attendance',
+    tabObservation: 'Attendance & Observation',
     tabJournal: 'Learning Journal',
     tabInfoCalendar: 'Info & Calendar',
     tabAccounts: 'Manage Accounts',
@@ -247,7 +245,7 @@ export const TRANSLATIONS = {
     parentPasswordLabel: 'Initial Parent Password',
     saveChildAndParent: 'Save Child & Create Parent Account',
     cancel: 'Cancel',
-    saveObservation: 'Save Observation',
+    saveObservation: 'Save Attendance & Observation',
 
     // Learning Journal Tab
     journalTitle: 'Learning Journal (Extracurricular Report)',

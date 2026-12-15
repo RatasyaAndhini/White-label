@@ -2,10 +2,12 @@ import { useMemo, useState } from 'react';
 import {
   AlertCircle,
   Calendar as CalendarIcon,
+  CalendarRange,
   ChevronLeft,
   ChevronRight,
   Clock,
   Loader2,
+  Pencil,
   Plus,
   Printer,
   Sparkles,
@@ -28,6 +30,20 @@ const MONTHS_EN = [
   'July', 'August', 'September', 'October', 'November', 'December',
 ];
 
+function makeRowId() {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return `row-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+function formatMissionLabel(m) {
+  const num = String(m.mission_number || '').trim();
+  const title = String(m.title || '').trim();
+  if (num && title) return `${num}: ${title}`;
+  return title || num || 'Unit Kurikulum';
+}
+
 export default function PortalLessonPlannerTab({
   projectId,
   themeColor,
@@ -38,6 +54,8 @@ export default function PortalLessonPlannerTab({
   authorId,
   authorName,
   onPlanAdded,
+  onPlansAdded,
+  onPlanUpdated,
   onPlanDeleted,
 }) {
   const { lang, t } = useLanguage();
@@ -45,43 +63,263 @@ export default function PortalLessonPlannerTab({
   const locale = isEn ? 'en-US' : 'id-ID';
 
   const [todayDate] = useState(() => new Date());
-  const tomorrowDate = useMemo(() => {
-    const d = new Date(todayDate);
-    d.setDate(todayDate.getDate() + 1);
-    return d;
+  const todayKey = getLocalDateString(todayDate);
+
+  // Rentang minggu berjalan (Senin - Minggu)
+  const currentWeekDays = useMemo(() => {
+    const dow = todayDate.getDay();
+    const diffToMon = dow === 0 ? -6 : 1 - dow;
+    const monday = new Date(todayDate);
+    monday.setDate(todayDate.getDate() + diffToMon);
+    return Array.from({ length: 7 }, (_, i) => {
+      const d = new Date(monday);
+      d.setDate(monday.getDate() + i);
+      return d;
+    });
   }, [todayDate]);
 
-  const todayKey = getLocalDateString(todayDate);
-  const tomorrowKey = getLocalDateString(tomorrowDate);
+  const currentWeekStartKey = getLocalDateString(currentWeekDays[0]);
+  const currentWeekEndKey = getLocalDateString(currentWeekDays[6]);
+
+  const defaultClassObj = useMemo(() => {
+    if (selectedClass !== 'ALL') {
+      return classes.find((c) => c.class_name === selectedClass) || null;
+    }
+    return classes[0] || null;
+  }, [classes, selectedClass]);
+
+  const defaultClassId = defaultClassObj?.id ? String(defaultClassObj.id) : '';
+  const defaultClassName = defaultClassObj?.class_name || 'All Classes';
 
   const [scheduleScope, setScheduleScope] = useState('ALL');
   const [viewMode, setViewMode] = useState('Month'); // Day | Week | Month | Year
   const [currentDate, setCurrentDate] = useState(() => new Date());
 
+  // State modal Single Add / Edit
   const [showAddModal, setShowAddModal] = useState(false);
+  const [editingPlanId, setEditingPlanId] = useState(null);
   const [newDateKey, setNewDateKey] = useState(() => getLocalDateString());
   const [newTime, setNewTime] = useState('09:00');
+  const [newClassId, setNewClassId] = useState('');
+  const [newClassName, setNewClassName] = useState('');
   const [newTitle, setNewTitle] = useState('');
+  const [singleManualMode, setSingleManualMode] = useState(false);
   const [newNotes, setNewNotes] = useState('');
-  const [newClass, setNewClass] = useState(
-    selectedClass !== 'ALL'
-      ? selectedClass
-      : classes[0]?.class_name || 'Explorer A'
-  );
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState('');
 
-  const availableMissionsForClass = useMemo(() => {
-    const targetCls = classes.find((c) => c.class_name === newClass);
-    if (!targetCls) return missions;
-    const filtered = missions.filter((m) => m.class_id === targetCls.id);
-    return filtered.length > 0 ? filtered : missions;
-  }, [classes, missions, newClass]);
+  // State modal Batch Weekly Input — FLAT ARRAY, setiap baris punya `id` unik & independen
+  const [showBatchModal, setShowBatchModal] = useState(false);
+  const [batchWeekOffset, setBatchWeekOffset] = useState(0);
+  const [batchSessions, setBatchSessions] = useState([]);
+  const [batchSaving, setBatchSaving] = useState(false);
+  const [batchError, setBatchError] = useState('');
 
-  const year = currentDate.getFullYear();
-  const month = currentDate.getMonth();
-  const daysOfWeek = isEn ? DAYS_OF_WEEK_EN : DAYS_OF_WEEK_ID;
-  const monthNames = isEn ? MONTHS_EN : MONTHS_ID;
+  // Helper filter misi strictly berdasarkan class_id baris itu sendiri
+  const getMissionsForClass = (clsId, clsName) => {
+    if (clsId && !String(clsId).startsWith('local-')) {
+      return missions.filter((m) => String(m.class_id || '') === String(clsId));
+    }
+    if (clsName && clsName !== 'All Classes') {
+      const found = classes.find((c) => c.class_name === clsName);
+      if (found) {
+        return missions.filter(
+          (m) => String(m.class_id || '') === String(found.id)
+        );
+      }
+    }
+    return missions;
+  };
+
+  // Hitung daftar tanggal hari kerja (Senin - Jumat) pada minggu yang dipilih di modal Batch
+  const batchWeekDays = useMemo(() => {
+    const baseMonday = new Date(currentWeekDays[0]);
+    baseMonday.setDate(baseMonday.getDate() + batchWeekOffset * 7);
+    return Array.from({ length: 5 }, (_, i) => {
+      const d = new Date(baseMonday);
+      d.setDate(baseMonday.getDate() + i);
+      return d;
+    });
+  }, [currentWeekDays, batchWeekOffset]);
+
+  const batchWeekRangeLabel = useMemo(() => {
+    if (batchWeekDays.length === 0) return '';
+    const start = batchWeekDays[0].toLocaleDateString(locale, {
+      day: 'numeric',
+      month: 'short',
+    });
+    const end = batchWeekDays[batchWeekDays.length - 1].toLocaleDateString(
+      locale,
+      { day: 'numeric', month: 'short', year: 'numeric' }
+    );
+    return `${start} – ${end}`;
+  }, [batchWeekDays, locale]);
+
+  // Pastikan setiap tanggal di minggu batch memiliki minimal 1 baris di flat array
+  const ensureWeekRows = (existingList, targetDays) => {
+    const next = [...existingList];
+    for (const d of targetDays) {
+      const dk = getLocalDateString(d);
+      const hasAny = next.some((r) => r.plan_date === dk);
+      if (!hasAny) {
+        next.push({
+          id: makeRowId(),
+          plan_date: dk,
+          enabled: false,
+          class_id: defaultClassId,
+          class_name: defaultClassName,
+          plan_time: '09:00',
+          title: '',
+          manualMode: false,
+          notes: '',
+        });
+      }
+    }
+    return next;
+  };
+
+  const openBatchModal = () => {
+    setBatchError('');
+    setBatchWeekOffset(0);
+    const initialDays = Array.from({ length: 5 }, (_, i) => {
+      const d = new Date(currentWeekDays[0]);
+      d.setDate(d.getDate() + i);
+      return d;
+    });
+    setBatchSessions(ensureWeekRows([], initialDays));
+    setShowBatchModal(true);
+  };
+
+  const handleChangeBatchWeek = (newOffset) => {
+    const baseMonday = new Date(currentWeekDays[0]);
+    baseMonday.setDate(baseMonday.getDate() + newOffset * 7);
+    const days = Array.from({ length: 5 }, (_, i) => {
+      const d = new Date(baseMonday);
+      d.setDate(baseMonday.getDate() + i);
+      return d;
+    });
+    setBatchWeekOffset(newOffset);
+    setBatchSessions((prev) => ensureWeekRows(prev, days));
+  };
+
+  // Update HANYA 1 baris berdasarkan `rowId` unik
+  const updateBatchRow = (rowId, patch) => {
+    setBatchSessions((prev) =>
+      prev.map((row) => (row.id === rowId ? { ...row, ...patch } : row))
+    );
+  };
+
+  const addBatchRowForDate = (planDate) => {
+    setBatchSessions((prev) => [
+      ...prev,
+      {
+        id: makeRowId(),
+        plan_date: planDate,
+        enabled: true,
+        class_id: defaultClassId,
+        class_name: defaultClassName,
+        plan_time: '09:00',
+        title: '',
+        notes: '',
+      },
+    ]);
+  };
+
+  const removeBatchRowById = (rowId, planDate) => {
+    setBatchSessions((prev) => {
+      const countForDate = prev.filter((r) => r.plan_date === planDate).length;
+      if (countForDate <= 1) return prev;
+      return prev.filter((r) => r.id !== rowId);
+    });
+  };
+
+  const visibleBatchDateKeys = useMemo(
+    () => new Set(batchWeekDays.map((d) => getLocalDateString(d))),
+    [batchWeekDays]
+  );
+
+  const activeBatchCount = useMemo(
+    () =>
+      batchSessions.filter(
+        (r) =>
+          visibleBatchDateKeys.has(r.plan_date) &&
+          r.enabled &&
+          r.title.trim().length > 0
+      ).length,
+    [batchSessions, visibleBatchDateKeys]
+  );
+
+  const handleSaveBatch = async (e) => {
+    e.preventDefault();
+    setBatchError('');
+
+    const targetRows = batchSessions.filter(
+      (r) => visibleBatchDateKeys.has(r.plan_date) && r.enabled
+    );
+
+    if (targetRows.length === 0) {
+      setBatchError(
+        'Centang minimal satu hari dan isi judul materi sebelum menyimpan.'
+      );
+      return;
+    }
+
+    const payloads = [];
+    for (const row of targetRows) {
+      if (!row.title.trim()) {
+        const [yy, mm, dd] = row.plan_date.split('-').map(Number);
+        const dayLabel = new Date(yy, mm - 1, dd).toLocaleDateString(locale, {
+          weekday: 'long',
+          day: 'numeric',
+          month: 'short',
+        });
+        setBatchError(
+          `Judul materi pada hari ${dayLabel} masih kosong. Isi judul materi atau hapus centang hari tersebut.`
+        );
+        return;
+      }
+
+      const matchedClass =
+        classes.find((c) => String(c.id) === String(row.class_id)) ||
+        classes.find((c) => c.class_name === row.class_name);
+
+      payloads.push({
+        project_id: projectId,
+        class_id:
+          matchedClass?.id && !String(matchedClass.id).startsWith('local-')
+            ? matchedClass.id
+            : null,
+        class_name:
+          matchedClass?.class_name || row.class_name?.trim() || 'All Classes',
+        plan_date: row.plan_date,
+        plan_time: row.plan_time || '09:00',
+        title: row.title.trim(),
+        notes: row.notes.trim(),
+        created_by_id:
+          authorId && !String(authorId).startsWith('local-') ? authorId : null,
+        created_by_name: authorName || '',
+      });
+    }
+
+    setBatchSaving(true);
+    const { data, error } = await supabase
+      .from('lesson_plans')
+      .insert(payloads)
+      .select();
+    setBatchSaving(false);
+
+    if (error) {
+      setBatchError(`Gagal menyimpan jadwal mingguan: ${error.message}`);
+      return;
+    }
+
+    if (onPlansAdded) {
+      onPlansAdded(data || []);
+    } else if (onPlanAdded) {
+      (data || []).forEach((item) => onPlanAdded(item));
+    }
+    setShowBatchModal(false);
+  };
 
   // Normalisasi seluruh jadwal dari Supabase
   const normalizedEvents = useMemo(() => {
@@ -91,6 +329,7 @@ export default function PortalLessonPlannerTab({
       time: p.plan_time || '09:00',
       title: p.title || '',
       notes: p.notes || '',
+      classId: p.class_id ? String(p.class_id) : '',
       className: p.class_name || 'All Classes',
       createdById: p.created_by_id,
       createdByName: p.created_by_name || '',
@@ -118,13 +357,40 @@ export default function PortalLessonPlannerTab({
     [visibleEvents, todayKey]
   );
 
-  const tomorrowEvents = useMemo(
-    () =>
-      visibleEvents
-        .filter((ev) => ev.dateKey === tomorrowKey)
-        .sort((a, b) => a.time.localeCompare(b.time)),
-    [visibleEvents, tomorrowKey]
+  // Jadwal minggu ini yang dikelompokkan per hari untuk Timeline Vertikal
+  const thisWeekGroupedByDay = useMemo(() => {
+    const weekItems = visibleEvents
+      .filter(
+        (ev) =>
+          ev.dateKey >= currentWeekStartKey && ev.dateKey <= currentWeekEndKey
+      )
+      .sort((a, b) => {
+        const cmpDate = a.dateKey.localeCompare(b.dateKey);
+        if (cmpDate !== 0) return cmpDate;
+        return a.time.localeCompare(b.time);
+      });
+
+    const map = new Map();
+    for (const ev of weekItems) {
+      if (!map.has(ev.dateKey)) map.set(ev.dateKey, []);
+      map.get(ev.dateKey).push(ev);
+    }
+    return Array.from(map.entries()).map(([dateKey, items]) => ({
+      dateKey,
+      items,
+    }));
+  }, [visibleEvents, currentWeekStartKey, currentWeekEndKey]);
+
+  const totalThisWeekSessions = useMemo(
+    () => thisWeekGroupedByDay.reduce((sum, g) => sum + g.items.length, 0),
+    [thisWeekGroupedByDay]
   );
+
+  // Kalender navigasi
+  const year = currentDate.getFullYear();
+  const month = currentDate.getMonth();
+  const daysOfWeek = isEn ? DAYS_OF_WEEK_EN : DAYS_OF_WEEK_ID;
+  const monthNames = isEn ? MONTHS_EN : MONTHS_ID;
 
   const handlePrev = () => {
     if (viewMode === 'Day') {
@@ -194,19 +460,44 @@ export default function PortalLessonPlannerTab({
   const firstDayOffset = new Date(year, month, 1).getDay();
   const daysInMonth = new Date(year, month + 1, 0).getDate();
 
+  // Single modal Add / Edit
   const openAddForDate = (dateObj) => {
     setFormError('');
+    setEditingPlanId(null);
     setNewDateKey(getLocalDateString(dateObj));
-    if (selectedClass !== 'ALL') {
-      setNewClass(selectedClass);
-    } else if (classes.length > 0) {
-      setNewClass(classes[0].class_name);
-    }
+    setNewTime('09:00');
+    setNewClassId(defaultClassId);
+    setNewClassName(defaultClassName);
+    setNewTitle('');
+    setSingleManualMode(false);
+    setNewNotes('');
     setShowAddModal(true);
   };
 
-  // Simpan permanen ke tabel Supabase `lesson_plans`
-  const handleAddEvent = async (e) => {
+  const openEditEvent = (e, ev) => {
+    e.stopPropagation();
+    setFormError('');
+    setEditingPlanId(ev.id);
+    setNewDateKey(ev.dateKey);
+    setNewTime(ev.time || '09:00');
+    const matched =
+      classes.find((c) => String(c.id) === String(ev.classId)) ||
+      classes.find((c) => c.class_name === ev.className);
+    const cid = matched ? String(matched.id) : '';
+    const cname = matched?.class_name || ev.className || 'All Classes';
+    setNewClassId(cid);
+    setNewClassName(cname);
+    setNewTitle(ev.title || '');
+    const clsMissions = getMissionsForClass(cid, cname);
+    const isPreset = clsMissions.some(
+      (m) => formatMissionLabel(m) === (ev.title || '')
+    );
+    setSingleManualMode(!isPreset && Boolean(ev.title));
+    setNewNotes(ev.notes || '');
+    setShowAddModal(true);
+  };
+
+  const handleSaveSingle = async (e) => {
     e.preventDefault();
     setFormError('');
     if (!newTitle.trim() || !newDateKey) {
@@ -215,37 +506,59 @@ export default function PortalLessonPlannerTab({
     }
 
     setSaving(true);
-    const matchedClass = classes.find((c) => c.class_name === newClass);
+    const matchedClass =
+      classes.find((c) => String(c.id) === String(newClassId)) ||
+      classes.find((c) => c.class_name === newClassName);
+
     const payload = {
       project_id: projectId,
       class_id:
         matchedClass?.id && !String(matchedClass.id).startsWith('local-')
           ? matchedClass.id
           : null,
-      class_name: newClass.trim() || 'All Classes',
+      class_name:
+        matchedClass?.class_name || newClassName.trim() || 'All Classes',
       plan_date: newDateKey,
       plan_time: newTime || '09:00',
       title: newTitle.trim(),
       notes: newNotes.trim(),
-      created_by_id:
-        authorId && !String(authorId).startsWith('local-') ? authorId : null,
-      created_by_name: authorName || '',
     };
 
-    const { data, error } = await supabase
-      .from('lesson_plans')
-      .insert(payload)
-      .select()
-      .single();
-
-    setSaving(false);
-
-    if (error) {
-      setFormError(`Gagal menyimpan ke Supabase: ${error.message}`);
-      return;
+    if (editingPlanId) {
+      const { data, error } = await supabase
+        .from('lesson_plans')
+        .update(payload)
+        .eq('id', editingPlanId)
+        .select()
+        .single();
+      setSaving(false);
+      if (error) {
+        setFormError(`Gagal memperbarui jadwal: ${error.message}`);
+        return;
+      }
+      onPlanUpdated?.(data);
+    } else {
+      const { data, error } = await supabase
+        .from('lesson_plans')
+        .insert({
+          ...payload,
+          created_by_id:
+            authorId && !String(authorId).startsWith('local-')
+              ? authorId
+              : null,
+          created_by_name: authorName || '',
+        })
+        .select()
+        .single();
+      setSaving(false);
+      if (error) {
+        setFormError(`Gagal menyimpan ke Supabase: ${error.message}`);
+        return;
+      }
+      onPlanAdded?.(data);
     }
 
-    onPlanAdded?.(data);
+    setEditingPlanId(null);
     setNewTitle('');
     setNewNotes('');
     setShowAddModal(false);
@@ -262,10 +575,12 @@ export default function PortalLessonPlannerTab({
     }
   };
 
+  const singleModalMissions = getMissionsForClass(newClassId, newClassName);
+
   const currentDayKey = getLocalDateString(currentDate);
-  const currentDayEvents = visibleEvents.filter(
-    (ev) => ev.dateKey === currentDayKey
-  );
+  const currentDayEvents = visibleEvents
+    .filter((ev) => ev.dateKey === currentDayKey)
+    .sort((a, b) => a.time.localeCompare(b.time));
 
   const todayDisplay = todayDate.toLocaleDateString(locale, {
     weekday: 'long',
@@ -273,12 +588,29 @@ export default function PortalLessonPlannerTab({
     month: 'long',
     year: 'numeric',
   });
-  const tomorrowDisplay = tomorrowDate.toLocaleDateString(locale, {
-    weekday: 'long',
-    day: 'numeric',
-    month: 'long',
-    year: 'numeric',
-  });
+
+  const currentWeekRangeDisplay = useMemo(() => {
+    const start = currentWeekDays[0].toLocaleDateString(locale, {
+      day: 'numeric',
+      month: 'short',
+    });
+    const end = currentWeekDays[6].toLocaleDateString(locale, {
+      day: 'numeric',
+      month: 'short',
+      year: 'numeric',
+    });
+    return `${start} – ${end}`;
+  }, [currentWeekDays, locale]);
+
+  const formatTimelineDay = (dateKey) => {
+    const [y, m, d] = String(dateKey || '').split('-').map(Number);
+    if (!y || !m || !d) return dateKey;
+    return new Date(y, m - 1, d).toLocaleDateString(locale, {
+      weekday: 'long',
+      day: 'numeric',
+      month: 'short',
+    });
+  };
 
   return (
     <div className="space-y-6">
@@ -345,9 +677,18 @@ export default function PortalLessonPlannerTab({
 
           <button
             type="button"
-            onClick={() => openAddForDate(currentDate)}
-            className="inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold text-white shadow-xs"
+            onClick={openBatchModal}
+            className="inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold text-white shadow-xs hover:opacity-95 transition"
             style={{ backgroundColor: themeColor }}
+          >
+            <CalendarRange className="w-3.5 h-3.5" />
+            {isEn ? '+ Weekly Batch Input' : '+ Input Jadwal Mingguan'}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => openAddForDate(currentDate)}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
           >
             <Plus className="w-3.5 h-3.5" />
             {t('addScheduleBtn')}
@@ -355,148 +696,214 @@ export default function PortalLessonPlannerTab({
         </div>
       </div>
 
-      {/* Ringkasan Khusus: Jadwal Mengajar Terdekat (Hari Ini & Besok) */}
-      <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs space-y-4">
-        <div className="flex items-center gap-2 border-b border-slate-100 pb-3">
-          <Sparkles className="w-4 h-4 text-indigo-600" />
-          <h3 className="text-sm font-bold text-slate-900">
-            {isEn ? 'Upcoming Teaching Schedule' : 'Jadwal Mengajar Terdekat'}
-          </h3>
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {/* Kolom Kiri: HARI INI */}
-          <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-3">
-            <div className="flex items-center justify-between gap-2">
+      {/* RINGKASAN ATAS — 2 KARTU BERBEDA SECARA VISUAL & STRUKTUR */}
+      <section className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+        {/* KARTU KIRI: HARI INI (FOCUS CARD) */}
+        <div
+          className="lg:col-span-5 rounded-2xl p-5 text-white shadow-sm flex flex-col justify-between relative overflow-hidden"
+          style={{
+            background: `linear-gradient(145deg, ${themeColor} 0%, #0f172a 100%)`,
+          }}
+        >
+          <div className="space-y-4 relative z-10">
+            <div className="flex items-start justify-between gap-3">
               <div>
-                <span className="inline-flex items-center rounded-full bg-emerald-100 border border-emerald-200 px-2.5 py-0.5 text-[11px] font-bold text-emerald-800">
-                  Hari Ini
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-white/20 border border-white/25 px-3 py-1 text-[11px] font-bold uppercase tracking-wider backdrop-blur-xs">
+                  <Sparkles className="w-3 h-3" />
+                  {isEn ? 'Today Focus' : 'Hari Ini'}
                 </span>
-                <p className="text-xs font-medium text-slate-500 mt-1 capitalize">
+                <h3 className="mt-2.5 text-xl sm:text-2xl font-extrabold tracking-tight capitalize leading-snug">
                   {todayDisplay}
-                </p>
+                </h3>
               </div>
               <button
                 type="button"
                 onClick={() => openAddForDate(todayDate)}
-                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-100"
+                className="inline-flex items-center gap-1 rounded-xl bg-white text-slate-900 px-3 py-1.5 text-xs font-bold shadow-xs hover:bg-slate-100 shrink-0"
               >
-                <Plus className="w-3 h-3" />
-                Tambah
+                <Plus className="w-3.5 h-3.5" />
+                {isEn ? 'Add' : 'Tambah'}
               </button>
             </div>
 
             {todayEvents.length === 0 ? (
-              <p className="text-xs text-slate-500 italic py-4 text-center bg-white rounded-xl border border-dashed border-slate-200">
-                Tidak ada jadwal mengajar hari ini
-              </p>
+              <div className="rounded-xl bg-white/10 border border-dashed border-white/25 p-6 text-center space-y-1.5">
+                <CalendarIcon className="w-6 h-6 mx-auto text-white/70" />
+                <p className="text-sm font-semibold text-white">
+                  {isEn
+                    ? 'No teaching schedule today'
+                    : 'Tidak ada jadwal mengajar hari ini'}
+                </p>
+                <p className="text-xs text-white/70">
+                  {isEn
+                    ? 'Use Weekly Batch Input to plan your week.'
+                    : 'Gunakan tombol Input Jadwal Mingguan untuk mengisi jadwal.'}
+                </p>
+              </div>
             ) : (
-              <div className="space-y-2">
+              <div className="space-y-2.5 max-h-72 overflow-y-auto pr-1">
                 {todayEvents.map((ev) => (
                   <div
                     key={ev.id}
-                    className="rounded-xl bg-white border border-slate-200 p-3 flex items-start justify-between gap-2"
+                    className="rounded-xl bg-white text-slate-900 p-4 shadow-sm flex items-start justify-between gap-3"
                   >
-                    <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-1.5">
+                    <div className="min-w-0 space-y-1.5">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="inline-flex items-center gap-1 rounded-lg bg-slate-900 text-white px-2.5 py-0.5 text-xs font-bold">
+                          <Clock className="w-3 h-3" />
+                          {ev.time} WIB
+                        </span>
                         <span
-                          className="rounded px-2 py-0.5 text-[10px] font-bold text-white"
+                          className="rounded-lg px-2 py-0.5 text-[11px] font-bold text-white"
                           style={{ backgroundColor: themeColor }}
                         >
                           {ev.className}
                         </span>
-                        <span className="text-[11px] font-semibold text-slate-500 inline-flex items-center gap-1">
-                          <Clock className="w-3 h-3" />
-                          {ev.time} WIB
-                        </span>
                       </div>
-                      <p className="text-sm font-bold text-slate-900 mt-1">
+                      <p className="text-base font-extrabold text-slate-900 leading-snug">
                         {ev.title}
                       </p>
+                      {ev.notes && (
+                        <p className="text-xs text-slate-500">{ev.notes}</p>
+                      )}
                     </div>
-                    <button
-                      type="button"
-                      onClick={(e) => handleDeleteEvent(e, ev.id)}
-                      className="p-1 rounded-md text-rose-500 hover:bg-rose-50 shrink-0"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        onClick={(e) => openEditEvent(e, ev)}
+                        className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100"
+                        title="Edit jadwal"
+                      >
+                        <Pencil className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={(e) => handleDeleteEvent(e, ev.id)}
+                        className="p-1.5 rounded-lg text-rose-500 hover:bg-rose-50"
+                        title="Hapus jadwal"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
                   </div>
                 ))}
               </div>
             )}
           </div>
+        </div>
 
-          {/* Kolom Kanan: BESOK (Highlight Badge Aksen Khusus) */}
-          <div
-            className="rounded-xl border-2 p-4 space-y-3"
-            style={{
-              borderColor: `${themeColor}55`,
-              backgroundColor: `${themeColor}08`,
-            }}
-          >
-            <div className="flex items-center justify-between gap-2">
-              <div>
-                <span
-                  className="inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-bold text-white shadow-xs"
-                  style={{ backgroundColor: themeColor }}
-                >
-                  Besok
+        {/* KARTU KANAN: JADWAL MINGGU INI (WEEKLY TIMELINE LIST) */}
+        <div className="lg:col-span-7 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs flex flex-col gap-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+            <div>
+              <div className="flex items-center gap-2">
+                <CalendarRange className="w-4 h-4 text-indigo-600" />
+                <h3 className="text-sm font-bold text-slate-900">
+                  {isEn ? 'This Week Schedule' : 'Jadwal Minggu Ini'}
+                </h3>
+                <span className="rounded-full bg-indigo-50 border border-indigo-200 px-2.5 py-0.5 text-[11px] font-bold text-indigo-700">
+                  {totalThisWeekSessions} {isEn ? 'Sessions' : 'Sesi'}
                 </span>
-                <p className="text-xs font-medium text-slate-600 mt-1 capitalize">
-                  {tomorrowDisplay}
-                </p>
               </div>
-              <button
-                type="button"
-                onClick={() => openAddForDate(tomorrowDate)}
-                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-100"
-              >
-                <Plus className="w-3 h-3" />
-                Tambah
-              </button>
-            </div>
-
-            {tomorrowEvents.length === 0 ? (
-              <p className="text-xs text-slate-500 italic py-4 text-center bg-white rounded-xl border border-dashed border-slate-200">
-                Belum ada jadwal mengajar untuk besok
+              <p className="text-xs text-slate-500 mt-0.5">
+                {currentWeekRangeDisplay}
               </p>
-            ) : (
-              <div className="space-y-2">
-                {tomorrowEvents.map((ev) => (
-                  <div
-                    key={ev.id}
-                    className="rounded-xl bg-white border border-slate-200 p-3 flex items-start justify-between gap-2 shadow-xs"
-                  >
-                    <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span
-                          className="rounded px-2 py-0.5 text-[10px] font-bold text-white"
-                          style={{ backgroundColor: themeColor }}
-                        >
-                          {ev.className}
-                        </span>
-                        <span className="text-[11px] font-semibold text-slate-500 inline-flex items-center gap-1">
-                          <Clock className="w-3 h-3" />
-                          {ev.time} WIB
-                        </span>
-                      </div>
-                      <p className="text-sm font-bold text-slate-900 mt-1">
-                        {ev.title}
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={(e) => handleDeleteEvent(e, ev.id)}
-                      className="p-1 rounded-md text-rose-500 hover:bg-rose-50 shrink-0"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                ))}
-              </div>
-            )}
+            </div>
+            <button
+              type="button"
+              onClick={openBatchModal}
+              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              {isEn ? 'Weekly Input' : 'Isi Mingguan'}
+            </button>
           </div>
+
+          {thisWeekGroupedByDay.length === 0 ? (
+            <div className="flex-1 rounded-xl border border-dashed border-slate-200 bg-slate-50/60 p-8 text-center flex flex-col items-center justify-center gap-1.5">
+              <p className="text-xs font-semibold text-slate-600">
+                {isEn
+                  ? 'No teaching schedule this week'
+                  : 'Belum ada jadwal mengajar minggu ini'}
+              </p>
+              <p className="text-[11px] text-slate-400">
+                {isEn
+                  ? 'Click Weekly Input to add Monday–Friday schedules at once.'
+                  : 'Klik "Isi Mingguan" untuk mengisi jadwal Senin–Jumat sekaligus.'}
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-4 max-h-72 overflow-y-auto pr-1">
+              {thisWeekGroupedByDay.map((group) => {
+                const isTodayGroup = group.dateKey === todayKey;
+                return (
+                  <div
+                    key={group.dateKey}
+                    className="relative pl-5 border-l-2 border-slate-200 space-y-2"
+                  >
+                    <span
+                      className="w-2.5 h-2.5 rounded-full absolute -left-[6px] top-1 ring-4 ring-white"
+                      style={{
+                        backgroundColor: isTodayGroup ? '#059669' : themeColor,
+                      }}
+                    />
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs font-bold text-slate-800 capitalize">
+                        {formatTimelineDay(group.dateKey)}
+                      </span>
+                      {isTodayGroup && (
+                        <span className="rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-bold text-emerald-700">
+                          Hari Ini
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="space-y-1.5">
+                      {group.items.map((ev) => (
+                        <div
+                          key={ev.id}
+                          className="rounded-lg border border-slate-200/90 bg-slate-50/80 px-3 py-2 flex items-center justify-between gap-2 hover:bg-slate-50 transition"
+                        >
+                          <div className="flex flex-wrap items-center gap-2 min-w-0">
+                            <span className="text-[11px] font-bold text-slate-500 tabular-nums shrink-0">
+                              {ev.time}
+                            </span>
+                            <span
+                              className="rounded px-1.5 py-0.5 text-[10px] font-bold text-white shrink-0"
+                              style={{ backgroundColor: themeColor }}
+                            >
+                              {ev.className}
+                            </span>
+                            <span className="text-xs font-semibold text-slate-900 truncate">
+                              {ev.title}
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-0.5 shrink-0">
+                            <button
+                              type="button"
+                              onClick={(e) => openEditEvent(e, ev)}
+                              className="p-1 rounded text-slate-400 hover:text-slate-700 hover:bg-slate-200/70"
+                              title="Edit jadwal"
+                            >
+                              <Pencil className="w-3 h-3" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={(e) => handleDeleteEvent(e, ev.id)}
+                              className="p-1 rounded text-rose-400 hover:text-rose-600 hover:bg-rose-50"
+                              title="Hapus jadwal"
+                            >
+                              <Trash2 className="w-3 h-3" />
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </div>
       </section>
 
@@ -561,29 +968,41 @@ export default function PortalLessonPlannerTab({
                     key={ev.id}
                     className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 flex items-center justify-between gap-4"
                   >
-                    <div className="flex items-center gap-3">
+                    <div className="flex items-center gap-3 min-w-0">
                       <div
                         className="w-10 h-10 rounded-xl text-white flex items-center justify-center shrink-0"
                         style={{ backgroundColor: themeColor }}
                       >
                         <Clock className="w-4 h-4" />
                       </div>
-                      <div>
-                        <p className="text-sm font-bold text-slate-900">
+                      <div className="min-w-0">
+                        <p className="text-sm font-bold text-slate-900 truncate">
                           {ev.title}
                         </p>
                         <p className="text-xs text-slate-500 mt-0.5">
                           {ev.className} • {ev.time} WIB
+                          {ev.notes ? ` • ${ev.notes}` : ''}
                         </p>
                       </div>
                     </div>
-                    <button
-                      type="button"
-                      onClick={(e) => handleDeleteEvent(e, ev.id)}
-                      className="p-1.5 rounded-lg text-rose-500 hover:bg-rose-50"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        onClick={(e) => openEditEvent(e, ev)}
+                        className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-200/70"
+                        title="Edit jadwal"
+                      >
+                        <Pencil className="w-4 h-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={(e) => handleDeleteEvent(e, ev.id)}
+                        className="p-1.5 rounded-lg text-rose-500 hover:bg-rose-50"
+                        title="Hapus jadwal"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
                   </div>
                 ))}
               </div>
@@ -591,25 +1010,22 @@ export default function PortalLessonPlannerTab({
           </div>
         )}
 
-        {/* 2. WEEK VIEW (Senin - Minggu) */}
+        {/* 2. WEEK VIEW */}
         {viewMode === 'Week' && (
           <div className="grid grid-cols-1 sm:grid-cols-7 divide-y sm:divide-y-0 sm:divide-x divide-slate-100">
             {weekDays.map((dayObj) => {
               const key = getLocalDateString(dayObj);
-              const dayEvents = visibleEvents.filter((ev) => ev.dateKey === key);
+              const dayEvents = visibleEvents
+                .filter((ev) => ev.dateKey === key)
+                .sort((a, b) => a.time.localeCompare(b.time));
               const isToday = key === todayKey;
-              const isTomorrow = key === tomorrowKey;
 
               return (
                 <div
                   key={key}
                   onClick={() => openAddForDate(dayObj)}
                   className={`min-h-[170px] p-3 hover:bg-slate-50 cursor-pointer transition flex flex-col gap-2 ${
-                    isToday
-                      ? 'bg-emerald-50/40'
-                      : isTomorrow
-                        ? 'bg-indigo-50/40'
-                        : ''
+                    isToday ? 'bg-emerald-50/40' : ''
                   }`}
                 >
                   <div className="flex items-center justify-between gap-1">
@@ -624,25 +1040,13 @@ export default function PortalLessonPlannerTab({
                           Hari Ini
                         </span>
                       )}
-                      {isTomorrow && (
-                        <span
-                          className="text-[9px] font-bold"
-                          style={{ color: themeColor }}
-                        >
-                          Besok
-                        </span>
-                      )}
                     </div>
                     <span
                       className={`w-6 h-6 rounded-full text-xs font-bold flex items-center justify-center ${
-                        isToday || isTomorrow ? 'text-white' : 'text-slate-700'
+                        isToday ? 'text-white' : 'text-slate-700'
                       }`}
                       style={
-                        isToday
-                          ? { backgroundColor: '#059669' }
-                          : isTomorrow
-                            ? { backgroundColor: themeColor }
-                            : undefined
+                        isToday ? { backgroundColor: '#059669' } : undefined
                       }
                     >
                       {dayObj.getDate()}
@@ -699,21 +1103,16 @@ export default function PortalLessonPlannerTab({
                 const cellDate = new Date(year, month, day);
                 const cellKey = getLocalDateString(cellDate);
                 const isToday = cellKey === todayKey;
-                const isTomorrow = cellKey === tomorrowKey;
-                const dayEvents = visibleEvents.filter(
-                  (ev) => ev.dateKey === cellKey
-                );
+                const dayEvents = visibleEvents
+                  .filter((ev) => ev.dateKey === cellKey)
+                  .sort((a, b) => a.time.localeCompare(b.time));
 
                 return (
                   <div
                     key={day}
                     onClick={() => openAddForDate(cellDate)}
                     className={`min-h-[96px] p-2 hover:bg-slate-50 cursor-pointer transition flex flex-col gap-1 ${
-                      isToday
-                        ? 'bg-emerald-50/40'
-                        : isTomorrow
-                          ? 'bg-indigo-50/30'
-                          : ''
+                      isToday ? 'bg-emerald-50/40' : ''
                     }`}
                   >
                     <div className="flex items-center justify-between gap-1">
@@ -723,14 +1122,6 @@ export default function PortalLessonPlannerTab({
                       {isToday && (
                         <span className="rounded bg-emerald-100 px-1.5 py-0.5 text-[9px] font-bold text-emerald-700">
                           Hari Ini
-                        </span>
-                      )}
-                      {isTomorrow && (
-                        <span
-                          className="rounded px-1.5 py-0.5 text-[9px] font-bold text-white"
-                          style={{ backgroundColor: themeColor }}
-                        >
-                          Besok
                         </span>
                       )}
                     </div>
@@ -751,7 +1142,7 @@ export default function PortalLessonPlannerTab({
           </>
         )}
 
-        {/* 4. YEAR VIEW (12 Bulan Interaktif) */}
+        {/* 4. YEAR VIEW */}
         {viewMode === 'Year' && (
           <div className="p-5 grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
             {monthNames.map((mName, mIndex) => {
@@ -768,7 +1159,7 @@ export default function PortalLessonPlannerTab({
                     setCurrentDate(new Date(year, mIndex, 1));
                     setViewMode('Month');
                   }}
-                  className="text-left rounded-2xl border border-slate-200 bg-slate-50/70 p-4 hover:border-indigo-300 hover:bg-white hover:shadow-sm transition flex flex-col justify-between min-h-[116px]"
+                  className="card-lift text-left rounded-2xl border border-slate-200 bg-slate-50/70 p-4 hover:border-indigo-300 hover:bg-white flex flex-col justify-between min-h-[116px]"
                 >
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-sm font-bold text-slate-900">
@@ -784,7 +1175,6 @@ export default function PortalLessonPlannerTab({
                       {monthEvents.length} {isEn ? 'events' : 'jadwal'}
                     </span>
                   </div>
-
                   <div className="mt-3 space-y-1">
                     {monthEvents.length === 0 ? (
                       <p className="text-[11px] text-slate-400">
@@ -808,16 +1198,20 @@ export default function PortalLessonPlannerTab({
         )}
       </div>
 
-      {/* Modal Add Schedule */}
+      {/* MODAL 1: Single Add / Edit Schedule */}
       {showAddModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
           <form
-            onSubmit={handleAddEvent}
+            onSubmit={handleSaveSingle}
             className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl space-y-4"
           >
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <h3 className="text-base font-bold text-slate-900">
-                {t('addScheduleModalTitle')}
+                {editingPlanId
+                  ? isEn
+                    ? 'Edit Schedule'
+                    : 'Edit Jadwal'
+                  : t('addScheduleModalTitle')}
               </h3>
               <button
                 type="button"
@@ -867,64 +1261,93 @@ export default function PortalLessonPlannerTab({
               </label>
               {classes.length > 0 ? (
                 <select
-                  value={newClass}
-                  onChange={(e) => setNewClass(e.target.value)}
+                  value={newClassId || 'ALL_CLASSES'}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    if (val === 'ALL_CLASSES') {
+                      setNewClassId('');
+                      setNewClassName('All Classes');
+                    } else {
+                      const cls = classes.find((c) => String(c.id) === val);
+                      setNewClassId(val);
+                      setNewClassName(cls?.class_name || '');
+                    }
+                  }}
                   className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm"
                 >
                   {classes.map((cls) => (
-                    <option key={cls.id} value={cls.class_name}>
+                    <option key={cls.id} value={String(cls.id)}>
                       {cls.class_name}
                     </option>
                   ))}
-                  <option value="All Classes">All Classes</option>
+                  <option value="ALL_CLASSES">All Classes</option>
                 </select>
               ) : (
                 <input
                   type="text"
-                  value={newClass}
-                  onChange={(e) => setNewClass(e.target.value)}
+                  value={newClassName}
+                  onChange={(e) => setNewClassName(e.target.value)}
                   className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
                 />
               )}
             </div>
 
-            {availableMissionsForClass.length > 0 && (
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Pilih dari Kurikulum Kelas (Opsional)
-                </label>
-                <select
-                  defaultValue=""
-                  onChange={(e) => {
-                    if (e.target.value) setNewTitle(e.target.value);
-                  }}
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs"
-                >
-                  <option value="">— Pilih materi misi —</option>
-                  {availableMissionsForClass.map((m) => (
-                    <option
-                      key={m.id}
-                      value={`${m.mission_number}: ${m.title}`}
-                    >
-                      {m.mission_number}: {m.title}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            )}
-
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Nama Misi / Aktivitas
+                Nama Misi / Unit Kurikulum
               </label>
-              <input
-                type="text"
-                required
-                value={newTitle}
-                onChange={(e) => setNewTitle(e.target.value)}
-                placeholder="Contoh: Misi 4: Wind Cart"
-                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
-              />
+              {singleModalMissions.length > 0 && (
+                <select
+                  value={
+                    singleManualMode
+                      ? '__MANUAL__'
+                      : singleModalMissions.some(
+                            (m) => formatMissionLabel(m) === newTitle
+                          )
+                        ? newTitle
+                        : ''
+                  }
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    if (val === '__MANUAL__') {
+                      setSingleManualMode(true);
+                      if (
+                        singleModalMissions.some(
+                          (m) => formatMissionLabel(m) === newTitle
+                        )
+                      ) {
+                        setNewTitle('');
+                      }
+                    } else {
+                      setSingleManualMode(false);
+                      setNewTitle(val);
+                    }
+                  }}
+                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm mb-2"
+                >
+                  <option value="">— Pilih misi kurikulum kelas ini —</option>
+                  {singleModalMissions.map((m) => {
+                    const lbl = formatMissionLabel(m);
+                    return (
+                      <option key={m.id} value={lbl}>
+                        {lbl}
+                      </option>
+                    );
+                  })}
+                  <option value="__MANUAL__">Ketik manual...</option>
+                </select>
+              )}
+
+              {(singleManualMode || singleModalMissions.length === 0) && (
+                <input
+                  type="text"
+                  required
+                  value={newTitle}
+                  onChange={(e) => setNewTitle(e.target.value)}
+                  placeholder="Ketik nama misi / aktivitas secara manual..."
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
+                />
+              )}
             </div>
 
             <div>
@@ -955,8 +1378,358 @@ export default function PortalLessonPlannerTab({
                 style={{ backgroundColor: themeColor }}
               >
                 {saving && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                Simpan Jadwal
+                {editingPlanId ? 'Simpan Perubahan' : 'Simpan Jadwal'}
               </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* MODAL 2: Batch Input Jadwal Mingguan (Flat Array, Isolated per Row ID) */}
+      {showBatchModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-3 sm:p-5">
+          <form
+            onSubmit={handleSaveBatch}
+            className="w-full max-w-5xl max-h-[92vh] rounded-2xl bg-white shadow-2xl flex flex-col overflow-hidden"
+          >
+            {/* Header Sticky */}
+            <div className="shrink-0 px-5 sm:px-6 py-4 border-b border-slate-200 flex items-center justify-between gap-3 bg-slate-50/70">
+              <div>
+                <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
+                  <CalendarRange className="w-4 h-4 text-indigo-600" />
+                  {isEn
+                    ? 'Weekly Batch Schedule Input'
+                    : 'Input Jadwal Mingguan (Batch)'}
+                </h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Setiap baris hari memiliki pilihan kelas &amp; misi yang terpisah dan bebas berbeda-beda.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowBatchModal(false)}
+                className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-200/70"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Kontrol Navigasi Minggu */}
+            <div className="shrink-0 px-5 sm:px-6 py-3 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3 bg-white">
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="inline-flex rounded-xl bg-slate-100 p-0.5">
+                  <button
+                    type="button"
+                    onClick={() => handleChangeBatchWeek(0)}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
+                      batchWeekOffset === 0
+                        ? 'bg-white text-slate-900 shadow-xs'
+                        : 'text-slate-500 hover:text-slate-800'
+                    }`}
+                  >
+                    Minggu Ini
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleChangeBatchWeek(1)}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
+                      batchWeekOffset === 1
+                        ? 'bg-white text-slate-900 shadow-xs'
+                        : 'text-slate-500 hover:text-slate-800'
+                    }`}
+                  >
+                    Minggu Depan
+                  </button>
+                </div>
+
+                <div className="inline-flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => handleChangeBatchWeek(batchWeekOffset - 1)}
+                    className="p-1.5 rounded-lg border border-slate-200 hover:bg-slate-50"
+                  >
+                    <ChevronLeft className="w-3.5 h-3.5 text-slate-600" />
+                  </button>
+                  <span className="text-xs font-bold text-slate-700 px-2">
+                    {batchWeekRangeLabel}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => handleChangeBatchWeek(batchWeekOffset + 1)}
+                    className="p-1.5 rounded-lg border border-slate-200 hover:bg-slate-50"
+                  >
+                    <ChevronRight className="w-3.5 h-3.5 text-slate-600" />
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {/* Body Scrollable */}
+            <div className="flex-1 min-h-0 overflow-y-auto px-5 sm:px-6 py-4 space-y-3 bg-slate-50/50">
+              {batchError && (
+                <div className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-700 flex items-center gap-2">
+                  <AlertCircle className="w-4 h-4 shrink-0" />
+                  <span>{batchError}</span>
+                </div>
+              )}
+
+              {batchWeekDays.map((dayObj) => {
+                const dateKey = getLocalDateString(dayObj);
+                const rowsForDay = batchSessions.filter(
+                  (r) => r.plan_date === dateKey
+                );
+                const dayLabel = dayObj.toLocaleDateString(locale, {
+                  weekday: 'long',
+                  day: 'numeric',
+                  month: 'short',
+                });
+                const isTodayRow = dateKey === todayKey;
+
+                return (
+                  <div
+                    key={dateKey}
+                    className={`rounded-xl border bg-white p-3.5 space-y-2.5 ${
+                      isTodayRow
+                        ? 'border-emerald-300 ring-1 ring-emerald-200'
+                        : 'border-slate-200'
+                    }`}
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <span className="text-sm font-bold text-slate-900 capitalize">
+                          {dayLabel}
+                        </span>
+                        {isTodayRow && (
+                          <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-700">
+                            Hari Ini
+                          </span>
+                        )}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => addBatchRowForDate(dateKey)}
+                        className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-100"
+                      >
+                        <Plus className="w-3 h-3" />
+                        Tambah Sesi di Hari Ini
+                      </button>
+                    </div>
+
+                    <div className="space-y-2">
+                      {rowsForDay.map((row) => {
+                        const rowMissions = getMissionsForClass(
+                          row.class_id,
+                          row.class_name
+                        );
+                        const selectedMissionVal = rowMissions.some(
+                          (m) => formatMissionLabel(m) === row.title
+                        )
+                          ? row.title
+                          : '';
+
+                        return (
+                          <div
+                            key={row.id}
+                            className={`rounded-xl border p-2.5 grid grid-cols-1 md:grid-cols-12 gap-2 items-start transition ${
+                              row.enabled
+                                ? 'border-slate-200 bg-slate-50/80'
+                                : 'border-dashed border-slate-200 bg-white opacity-75'
+                            }`}
+                          >
+                            {/* Checkbox aktif */}
+                            <div className="md:col-span-1 flex items-center gap-2 md:pt-1.5">
+                              <input
+                                type="checkbox"
+                                checked={row.enabled}
+                                onChange={(e) =>
+                                  updateBatchRow(row.id, {
+                                    enabled: e.target.checked,
+                                  })
+                                }
+                                className="w-4 h-4 rounded border-slate-300 text-indigo-600 cursor-pointer"
+                              />
+                              <span className="md:hidden text-xs font-semibold text-slate-600">
+                                {row.enabled ? 'Aktif' : 'Kosong / Libur'}
+                              </span>
+                            </div>
+
+                            {/* Dropdown Kelas independen */}
+                            <div className="md:col-span-2">
+                              <select
+                                value={row.class_id || 'ALL_CLASSES'}
+                                onChange={(e) => {
+                                  const val = e.target.value;
+                                  if (val === 'ALL_CLASSES') {
+                                    updateBatchRow(row.id, {
+                                      class_id: '',
+                                      class_name: 'All Classes',
+                                      enabled: true,
+                                    });
+                                  } else {
+                                    const clsObj = classes.find(
+                                      (c) => String(c.id) === val
+                                    );
+                                    updateBatchRow(row.id, {
+                                      class_id: val,
+                                      class_name: clsObj?.class_name || '',
+                                      enabled: true,
+                                    });
+                                  }
+                                }}
+                                className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs"
+                              >
+                                {classes.map((cls) => (
+                                  <option key={cls.id} value={String(cls.id)}>
+                                    {cls.class_name}
+                                  </option>
+                                ))}
+                                <option value="ALL_CLASSES">All Classes</option>
+                              </select>
+                            </div>
+
+                            {/* Input Jam independen */}
+                            <div className="md:col-span-2">
+                              <input
+                                type="time"
+                                value={row.plan_time}
+                                onChange={(e) =>
+                                  updateBatchRow(row.id, {
+                                    plan_time: e.target.value,
+                                    enabled: true,
+                                  })
+                                }
+                                className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs"
+                              />
+                            </div>
+
+                            {/* Dropdown Misi Kurikulum + Opsi "Ketik manual..." independen */}
+                            <div className="md:col-span-4 space-y-1">
+                              {rowMissions.length > 0 && (
+                                <select
+                                  value={
+                                    row.manualMode
+                                      ? '__MANUAL__'
+                                      : selectedMissionVal
+                                  }
+                                  onChange={(e) => {
+                                    const val = e.target.value;
+                                    if (val === '__MANUAL__') {
+                                      updateBatchRow(row.id, {
+                                        manualMode: true,
+                                        enabled: true,
+                                        title:
+                                          selectedMissionVal === row.title
+                                            ? ''
+                                            : row.title,
+                                      });
+                                    } else {
+                                      updateBatchRow(row.id, {
+                                        manualMode: false,
+                                        title: val,
+                                        enabled: val.length > 0,
+                                      });
+                                    }
+                                  }}
+                                  className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-700"
+                                >
+                                  <option value="">
+                                    — Pilih misi kurikulum kelas ini —
+                                  </option>
+                                  {rowMissions.map((m) => {
+                                    const lbl = formatMissionLabel(m);
+                                    return (
+                                      <option key={m.id} value={lbl}>
+                                        {lbl}
+                                      </option>
+                                    );
+                                  })}
+                                  <option value="__MANUAL__">
+                                    Ketik manual...
+                                  </option>
+                                </select>
+                              )}
+
+                              {(row.manualMode || rowMissions.length === 0) && (
+                                <input
+                                  type="text"
+                                  value={row.title}
+                                  onChange={(e) =>
+                                    updateBatchRow(row.id, {
+                                      title: e.target.value,
+                                      enabled:
+                                        e.target.value.trim().length > 0 ||
+                                        row.enabled,
+                                    })
+                                  }
+                                  placeholder="Ketik judul materi / misi..."
+                                  className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs"
+                                />
+                              )}
+                            </div>
+
+                            {/* Catatan + Hapus Baris */}
+                            <div className="md:col-span-3 flex items-center gap-1.5">
+                              <input
+                                type="text"
+                                value={row.notes}
+                                onChange={(e) =>
+                                  updateBatchRow(row.id, {
+                                    notes: e.target.value,
+                                  })
+                                }
+                                placeholder="Catatan (opsional)"
+                                className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs"
+                              />
+                              {rowsForDay.length > 1 && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    removeBatchRowById(row.id, dateKey)
+                                  }
+                                  className="p-1.5 rounded-lg text-rose-500 hover:bg-rose-50 shrink-0"
+                                  title="Hapus baris sesi"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Footer Sticky */}
+            <div className="shrink-0 px-5 sm:px-6 py-3.5 border-t border-slate-200 bg-white flex flex-wrap items-center justify-between gap-3">
+              <p className="text-xs text-slate-500">
+                <span className="font-bold text-slate-800">
+                  {activeBatchCount}
+                </span>{' '}
+                sesi aktif siap disimpan
+              </p>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowBatchModal(false)}
+                  className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                >
+                  {t('cancel')}
+                </button>
+                <button
+                  type="submit"
+                  disabled={batchSaving}
+                  className="inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold text-white shadow-xs disabled:opacity-60"
+                  style={{ backgroundColor: themeColor }}
+                >
+                  {batchSaving && (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  )}
+                  Simpan Semua Jadwal Minggu Ini
+                </button>
+              </div>
             </div>
           </form>
         </div>

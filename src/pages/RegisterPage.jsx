@@ -70,9 +70,9 @@ export default function RegisterPage() {
       <div className="sm:mx-auto sm:w-full sm:max-w-md">
         <div className="flex items-center justify-center gap-3">
           <img
-            src="/plego-logo.jpeg"
+            src="/plego-icon.png"
             alt="Report Sekolah by Plego"
-            className="w-11 h-11 rounded-xl object-contain bg-white border border-slate-200/80 shadow-xs p-0.5 shrink-0"
+            className="w-11 h-11 rounded-full object-contain shrink-0"
           />
           <span className="text-xl font-bold tracking-tight text-slate-900">
             Report Sekolah by Plego

@@ -481,6 +481,7 @@ export default function ParentPortalPage({
 
       {/* Main Content */}
       <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-7">
+        <div key={activeTab} className="animate-fadeInUp">
         {activeTab === 'info_calendar' && showInfoCalendarTab ? (
           <PortalInfoCalendarTab
             projectId={project.id}
@@ -507,6 +508,7 @@ export default function ParentPortalPage({
             themeColor={themeColor}
             students={students}
             observations={observations}
+            attendanceRecords={attendanceRecords}
             journals={journals}
             selectedStudentId={activeStudent.id}
             hideStudentSelector
@@ -753,7 +755,7 @@ export default function ParentPortalPage({
                       </div>
                       <div className="h-2.5 w-full rounded-full bg-slate-100 overflow-hidden">
                         <div
-                          className="h-full rounded-full transition-all duration-500"
+                          className="progress-bar-smooth h-full rounded-full"
                           style={{
                             width: `${sk.pct}%`,
                             backgroundColor: themeColor,
@@ -849,6 +851,7 @@ export default function ParentPortalPage({
             </div>
           </div>
         )}
+        </div>
       </main>
       <footer className="py-4 text-center text-xs text-slate-400 print:hidden">
         Powered by Plego

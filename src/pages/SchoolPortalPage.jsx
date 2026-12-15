@@ -5,7 +5,6 @@ import {
   ArrowRight,
   BookOpen,
   Calendar,
-  CalendarCheck2,
   CalendarRange,
   ClipboardCheck,
   FileSpreadsheet,
@@ -27,7 +26,6 @@ import PortalDashboardTab from '../components/portal/PortalDashboardTab';
 import PortalCurriculumTab from '../components/portal/PortalCurriculumTab';
 import PortalLessonPlannerTab from '../components/portal/PortalLessonPlannerTab';
 import PortalObservationTab from '../components/portal/PortalObservationTab';
-import PortalDailyAttendanceTab from '../components/portal/PortalDailyAttendanceTab';
 import PortalLearningJournalTab from '../components/portal/PortalLearningJournalTab';
 import PortalInfoCalendarTab from '../components/portal/PortalInfoCalendarTab';
 import PortalManageAccountsTab from '../components/portal/PortalManageAccountsTab';
@@ -62,7 +60,6 @@ export default function SchoolPortalPage() {
   const [students, setStudents] = useState([]);
   const [observations, setObservations] = useState([]);
   const [journals, setJournals] = useState([]);
-  const [attendanceSessions, setAttendanceSessions] = useState([]);
   const [attendanceRecords, setAttendanceRecords] = useState([]);
   const [announcements, setAnnouncements] = useState([]);
   const [calendarEvents, setCalendarEvents] = useState([]);
@@ -140,7 +137,6 @@ export default function SchoolPortalPage() {
       { data: studentsData },
       { data: obsData },
       { data: journalsData },
-      { data: sessData },
       { data: recData },
       { data: annData },
       { data: calData },
@@ -171,11 +167,6 @@ export default function SchoolPortalPage() {
         .from('learning_journals')
         .select('*')
         .eq('project_id', project.id),
-      supabase
-        .from('daily_attendance_sessions')
-        .select('*')
-        .eq('project_id', project.id)
-        .order('session_date', { ascending: false }),
       supabase
         .from('daily_attendance_records')
         .select('*')
@@ -249,7 +240,6 @@ export default function SchoolPortalPage() {
     setStudents(studentsData || []);
     setObservations(obsData || []);
     setJournals(journalsData || []);
-    setAttendanceSessions(sessData || []);
     setAttendanceRecords(recData || []);
     setAnnouncements(annData || []);
     setCalendarEvents(calData || []);
@@ -322,18 +312,14 @@ export default function SchoolPortalPage() {
         icon: Calendar,
       });
     }
-    if (features.observation_checklist !== false) {
+    if (
+      features.observation_checklist !== false ||
+      features.daily_attendance !== false
+    ) {
       tabs.push({
         key: 'observation',
         label: t('tabObservation'),
         icon: ClipboardCheck,
-      });
-    }
-    if (features.daily_attendance !== false) {
-      tabs.push({
-        key: 'attendance',
-        label: t('tabAttendance'),
-        icon: CalendarCheck2,
       });
     }
     if (features.learning_journal !== false) {
@@ -698,7 +684,7 @@ export default function SchoolPortalPage() {
                   key={tab.key}
                   type="button"
                   onClick={() => setActiveTab(tab.key)}
-                  className={`inline-flex items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-semibold whitespace-nowrap transition ${
+                  className={`btn-tactile inline-flex items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-semibold whitespace-nowrap ${
                     active
                       ? 'text-white shadow-xs'
                       : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
@@ -715,6 +701,7 @@ export default function SchoolPortalPage() {
       </header>
 
       <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-7">
+        <div key={activeTab} className="animate-fadeInUp">
         {subNavTabs.length === 0 && (
           <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-12 text-center">
             <p className="text-sm text-slate-600">
@@ -789,6 +776,26 @@ export default function SchoolPortalPage() {
                 )
               )
             }
+            onPlansAdded={(plans) =>
+              setLessonPlans((prev) =>
+                [...prev, ...plans].sort((a, b) =>
+                  String(a.plan_date || '').localeCompare(
+                    String(b.plan_date || '')
+                  )
+                )
+              )
+            }
+            onPlanUpdated={(updatedPlan) =>
+              setLessonPlans((prev) =>
+                prev
+                  .map((p) => (p.id === updatedPlan.id ? updatedPlan : p))
+                  .sort((a, b) =>
+                    String(a.plan_date || '').localeCompare(
+                      String(b.plan_date || '')
+                    )
+                  )
+              )
+            }
             onPlanDeleted={(planId) =>
               setLessonPlans((prev) => prev.filter((p) => p.id !== planId))
             }
@@ -836,35 +843,6 @@ export default function SchoolPortalPage() {
           />
         )}
 
-        {activeTab === 'attendance' && (
-          <PortalDailyAttendanceTab
-            projectId={project.id}
-            themeColor={themeColor}
-            classes={classes}
-            students={students}
-            sessions={attendanceSessions}
-            records={attendanceRecords}
-            authorName={schoolSession.full_name}
-            onAttendanceSaved={(savedSession, savedRecs) => {
-              setAttendanceSessions((prev) => {
-                const exists = prev.some((s) => s.id === savedSession.id);
-                if (exists) {
-                  return prev.map((s) =>
-                    s.id === savedSession.id ? savedSession : s
-                  );
-                }
-                return [savedSession, ...prev];
-              });
-              setAttendanceRecords((prev) => {
-                const filtered = prev.filter(
-                  (r) => r.session_id !== savedSession.id
-                );
-                return [...savedRecs, ...filtered];
-              });
-            }}
-          />
-        )}
-
         {activeTab === 'journal' && (
           <PortalLearningJournalTab
             projectId={project.id}
@@ -873,6 +851,7 @@ export default function SchoolPortalPage() {
             themeColor={themeColor}
             students={students}
             observations={observations}
+            attendanceRecords={attendanceRecords}
             journals={journals}
             onJournalSaved={(savedJ) => {
               setJournals((prev) => {
@@ -942,6 +921,7 @@ export default function SchoolPortalPage() {
             }
           />
         )}
+        </div>
       </main>
       <footer className="py-4 text-center text-xs text-slate-400 print:hidden">
         Powered by Plego

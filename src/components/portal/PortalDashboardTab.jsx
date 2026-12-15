@@ -180,7 +180,7 @@ export default function PortalDashboardTab({
           return (
             <div
               key={stat.label}
-              className="rounded-2xl border border-slate-200 bg-white p-5 flex items-center justify-between shadow-xs"
+              className="card-lift rounded-2xl border border-slate-200 bg-white p-5 flex items-center justify-between shadow-xs"
             >
               <div>
                 <p className="text-xs font-medium text-slate-500">

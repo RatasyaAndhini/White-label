@@ -18,7 +18,7 @@ import {
 } from 'lucide-react';
 import { supabase, supabaseAuthCreator } from '../../lib/supabase';
 import {
-  ATTENDANCE_OPTIONS,
+  DAILY_ATTENDANCE_STATUSES,
   isValidGoogleDriveUrl,
   MISSION_OPTIONS,
 } from '../../constants/features';
@@ -499,17 +499,28 @@ export default function PortalObservationTab({
           Tidak ada siswa yang sesuai dengan filter.
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+        <div className="stagger-children grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           {filteredStudents.map((student) => {
             const obs = todayObservationByStudent[student.id];
             const latestObs = latestObservationByStudent[student.id];
             const hasNotes = Boolean(obs?.observation_notes?.trim());
             const hasGdrive = Boolean(obs?.gdrive_photo_url?.trim());
+            const attStatus = obs?.attendance_status;
+            const attBadgeClass =
+              attStatus === 'Hadir'
+                ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                : attStatus === 'Sakit'
+                  ? 'bg-sky-50 text-sky-700 border-sky-200'
+                  : attStatus === 'Izin'
+                    ? 'bg-amber-50 text-amber-700 border-amber-200'
+                    : attStatus === 'Alpha'
+                      ? 'bg-rose-50 text-rose-700 border-rose-200'
+                      : 'bg-slate-100 text-slate-500 border-slate-200';
 
             return (
               <div
                 key={student.id}
-                className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs flex flex-col justify-between space-y-4"
+                className="card-lift rounded-2xl border border-slate-200 bg-white p-5 shadow-xs flex flex-col justify-between space-y-4"
               >
                 <div>
                   <div className="flex items-start justify-between gap-2">
@@ -535,6 +546,11 @@ export default function PortalObservationTab({
                   </div>
 
                   <div className="mt-3 flex flex-wrap items-center gap-1.5">
+                    <span
+                      className={`inline-flex items-center rounded-md border px-2 py-0.5 text-[11px] font-semibold ${attBadgeClass}`}
+                    >
+                      {attStatus ? `Absen: ${attStatus}` : 'Belum Diabsen'}
+                    </span>
                     <span className="rounded-md bg-indigo-50 px-2 py-0.5 text-[11px] font-semibold text-indigo-700">
                       {obs?.mission_name || latestObs?.mission_name || t('noMissionYet')}
                     </span>
@@ -559,7 +575,7 @@ export default function PortalObservationTab({
                   <button
                     type="button"
                     onClick={() => openObserveModal(student)}
-                    className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold text-white hover:opacity-95 transition"
+                    className="btn-tactile flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold text-white hover:opacity-95"
                     style={{ backgroundColor: themeColor }}
                   >
                     <ClipboardCheck className="w-3.5 h-3.5" />
@@ -599,10 +615,10 @@ export default function PortalObservationTab({
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div>
                 <h3 className="text-base font-bold text-slate-900">
-                  Observasi: {observeStudent.student_name}
+                  Absensi &amp; Observasi: {observeStudent.student_name}
                 </h3>
                 <p className="text-xs text-slate-500">
-                  {observeStudent.class_name}
+                  {observeStudent.class_name} • Tanggal: {todayStr}
                 </p>
               </div>
               <button
@@ -621,42 +637,50 @@ export default function PortalObservationTab({
               </div>
             )}
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                  Kehadiran
-                </label>
-                <div className="grid grid-cols-3 gap-1.5">
-                  {ATTENDANCE_OPTIONS.map((st) => (
+            {/* Langkah 1: Absensi Siswa */}
+            <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 space-y-2">
+              <label className="block text-xs font-bold text-slate-800">
+                1. Absensi Siswa Hari Ini
+              </label>
+              <div className="grid grid-cols-4 gap-2">
+                {DAILY_ATTENDANCE_STATUSES.map((st) => {
+                  const active = attendanceStatus === st;
+                  const activeColors =
+                    st === 'Hadir'
+                      ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
+                      : st === 'Sakit'
+                        ? 'bg-sky-600 text-white border-sky-600 shadow-xs'
+                        : st === 'Izin'
+                          ? 'bg-amber-500 text-white border-amber-500 shadow-xs'
+                          : 'bg-rose-600 text-white border-rose-600 shadow-xs';
+                  return (
                     <button
                       key={st}
                       type="button"
                       onClick={() => setAttendanceStatus(st)}
-                      className={`rounded-lg border py-1.5 text-xs font-semibold transition ${
-                        attendanceStatus === st
-                          ? 'text-white border-transparent'
-                          : 'border-slate-200 bg-white text-slate-600'
+                      className={`btn-tactile rounded-xl border py-2 text-xs font-bold ${
+                        active
+                          ? activeColors
+                          : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-100'
                       }`}
-                      style={
-                        attendanceStatus === st
-                          ? { backgroundColor: themeColor }
-                          : undefined
-                      }
                     >
                       {st}
                     </button>
-                  ))}
-                </div>
+                  );
+                })}
               </div>
+            </div>
 
+            {/* Langkah 2: Progres Misi / Observasi Harian */}
+            <div className="space-y-3">
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                  Progres Misi
+                <label className="block text-xs font-bold text-slate-800 mb-1.5">
+                  2. Progres Misi / Skill Ladder
                 </label>
                 <select
                   value={missionName}
                   onChange={(e) => setMissionName(e.target.value)}
-                  className="w-full rounded-xl border border-slate-200 px-3 py-1.5 text-sm"
+                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm"
                 >
                   {!missionOptionsForStudent.includes(missionName) && missionName && (
                     <option value={missionName}>{missionName}</option>

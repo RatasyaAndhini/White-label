@@ -8,6 +8,7 @@ import {
 import { AuthProvider } from './context/AuthContext';
 import { LanguageProvider } from './context/LanguageContext';
 import ProtectedRoute from './components/ProtectedRoute';
+import GlobalModalScrollLock from './components/GlobalModalScrollLock';
 import LoginPage from './pages/LoginPage';
 import RegisterPage from './pages/RegisterPage';
 import DashboardPage from './pages/DashboardPage';
@@ -25,6 +26,7 @@ export default function App() {
   return (
     <AuthProvider>
       <LanguageProvider>
+        <GlobalModalScrollLock />
         <BrowserRouter>
           <Routes>
             <Route path="/login" element={<LoginPage />} />

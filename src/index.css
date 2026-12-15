@@ -26,3 +26,112 @@
 ::-webkit-scrollbar-thumb:hover {
   background: #94a3b8;
 }
+
+/* =====================================================================
+   GLOBAL ANIMATIONS & MICRO-INTERACTIONS (60fps, hardware-accelerated)
+   ===================================================================== */
+
+@keyframes modalPopIn {
+  0% {
+    opacity: 0;
+    transform: scale(0.95) translateY(8px);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes backdropFade {
+  0% {
+    opacity: 0;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+
+@keyframes fadeInUp {
+  0% {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes progressFill {
+  0% {
+    transform: scaleX(0);
+  }
+  100% {
+    transform: scaleX(1);
+  }
+}
+
+@layer utilities {
+  /* Smooth card hover lift & tactile press */
+  .card-lift {
+    transition: transform 200ms ease-out, box-shadow 200ms ease-out, border-color 200ms ease-out;
+    will-change: transform;
+  }
+  .card-lift:hover {
+    transform: translateY(-2px) scale(1.008);
+    box-shadow:
+      0 10px 18px -4px rgba(15, 23, 42, 0.08),
+      0 4px 6px -4px rgba(15, 23, 42, 0.05);
+  }
+  .card-lift:active {
+    transform: scale(0.99);
+  }
+
+  /* Tab & page content entrance */
+  .animate-fadeInUp {
+    animation: fadeInUp 260ms ease-out both;
+  }
+
+  /* Staggered card entrance (ringan, maksimal 8 anak pertama) */
+  .stagger-children > * {
+    animation: fadeInUp 280ms ease-out both;
+  }
+  .stagger-children > *:nth-child(1) { animation-delay: 20ms; }
+  .stagger-children > *:nth-child(2) { animation-delay: 55ms; }
+  .stagger-children > *:nth-child(3) { animation-delay: 90ms; }
+  .stagger-children > *:nth-child(4) { animation-delay: 125ms; }
+  .stagger-children > *:nth-child(5) { animation-delay: 160ms; }
+  .stagger-children > *:nth-child(6) { animation-delay: 195ms; }
+  .stagger-children > *:nth-child(7) { animation-delay: 230ms; }
+  .stagger-children > *:nth-child(8) { animation-delay: 265ms; }
+
+  /* Tactile button press */
+  .btn-tactile {
+    transition: transform 120ms ease-out, opacity 150ms ease-out, background-color 150ms ease-out;
+  }
+  .btn-tactile:active {
+    transform: scale(0.98);
+  }
+
+  /* Progress bar smooth fill */
+  .progress-bar-smooth {
+    transform-origin: left center;
+    animation: progressFill 650ms cubic-bezier(0.22, 1, 0.36, 1) both;
+    transition: width 500ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+}
+
+.modal-pop-in {
+  animation: modalPopIn 200ms ease-out both;
+}
+
+/* Otomatis aktif pada seluruh pop-up modal overlay & cegah scroll bocor ke background */
+div.fixed.inset-0 {
+  animation: backdropFade 180ms ease-out both;
+  overscroll-behavior: contain;
+}
+
+div.fixed.inset-0 > * {
+  animation: modalPopIn 200ms ease-out both;
+  overscroll-behavior: contain;
+}

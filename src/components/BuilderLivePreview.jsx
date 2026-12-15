@@ -30,7 +30,6 @@ const ADMIN_MODULE_KEYS = new Set([
   'curriculum',
   'lesson_planner',
   'observation_checklist',
-  'daily_attendance',
   'learning_journal',
   'info_calendar',
   'manage_accounts',
@@ -41,7 +40,6 @@ const TUTOR_MODULE_KEYS = new Set([
   'curriculum',
   'lesson_planner',
   'observation_checklist',
-  'daily_attendance',
   'learning_journal',
   'info_calendar',
 ]);
@@ -731,44 +729,6 @@ export default function BuilderLivePreview({
                     </div>
                   )}
 
-                  {schoolTab === 'daily_attendance' && (
-                    <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-3">
-                      <div className="flex items-center justify-between">
-                        <span className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
-                          <CalendarCheck2 className="w-4 h-4 text-indigo-600" />
-                          Absensi Harian — Explorer A
-                        </span>
-                        <span
-                          className="rounded-lg px-2.5 py-1 text-[10px] font-semibold text-white"
-                          style={{ backgroundColor: themeColor }}
-                        >
-                          Simpan Absensi
-                        </span>
-                      </div>
-                      <div className="rounded-lg bg-slate-50 border border-slate-100 p-2.5 text-[11px] text-slate-700">
-                        <span className="font-bold">Materi Hari Ini:</span> Misi 4 — Merangkai Roda Gigi &amp; Energi Angin
-                      </div>
-                      <div className="space-y-2">
-                        {[
-                          { name: 'Alya Putri Ramadhani', st: 'Hadir', cls: 'bg-emerald-600 text-white' },
-                          { name: 'Bima Pratama Wijaya', st: 'Izin', cls: 'bg-amber-500 text-white' },
-                        ].map((r) => (
-                          <div
-                            key={r.name}
-                            className="rounded-lg border border-slate-200 p-2.5 flex items-center justify-between"
-                          >
-                            <span className="text-xs font-semibold text-slate-800">
-                              {r.name}
-                            </span>
-                            <span className={`rounded-md px-2 py-0.5 text-[10px] font-bold ${r.cls}`}>
-                              {r.st}
-                            </span>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-
                   {schoolTab === 'info_calendar' && (
                     <div className="space-y-3">
                       <div className="flex items-center justify-between">
@@ -996,8 +956,8 @@ export default function BuilderLivePreview({
                         </div>
                       </div>
 
-                      {/* Kartu Kehadiran & Rekap Semester */}
-                      {enabledFeatures?.daily_attendance !== false && (
+                      {/* Kartu Kehadiran & Rekap Semester (Sinkron dari Absensi & Observasi) */}
+                      {enabledFeatures?.observation_checklist !== false && (
                         <div className="rounded-xl border border-slate-200 bg-white p-3.5 space-y-2.5">
                           <div className="flex items-center justify-between">
                             <span className="text-[11px] font-bold text-slate-900 flex items-center gap-1.5">

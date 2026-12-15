@@ -25,19 +25,11 @@ export const FEATURE_MODULES = [
   },
   {
     key: 'observation_checklist',
-    label: 'Observation & Checklist',
-    shortLabel: 'Observation & Checklist',
+    label: 'Absensi & Observasi',
+    shortLabel: 'Absensi & Observasi',
     description:
-      'Evaluasi siswa, absensi, dan input tautan dokumentasi Google Drive langsung per item observasi.',
+      'Absensi harian (Hadir, Sakit, Izin, Alpha), catatan observasi siswa, Skill Ladder, dan tautan dokumentasi Google Drive dalam satu modul terpadu.',
     iconName: 'ClipboardCheck',
-  },
-  {
-    key: 'daily_attendance',
-    label: 'Absensi Harian & Rekap Kehadiran',
-    shortLabel: 'Absensi Harian',
-    description:
-      'Guru menginput kehadiran harian & materi per kelas; otomatis ter-update di Portal Orang Tua.',
-    iconName: 'CalendarCheck2',
   },
   {
     key: 'learning_journal',
@@ -78,7 +70,6 @@ export const DEFAULT_ENABLED_FEATURES = {
   curriculum: true,
   lesson_planner: true,
   observation_checklist: true,
-  daily_attendance: true,
   learning_journal: true,
   info_calendar: true,
   manage_accounts: true,

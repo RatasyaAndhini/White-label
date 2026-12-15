@@ -107,9 +107,9 @@ export default function DashboardPage() {
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3">
             <img
-              src="/plego-logo.jpeg"
+              src="/plego-icon.png"
               alt="Report Sekolah by Plego"
-              className="w-9 h-9 rounded-xl object-contain bg-white border border-slate-200/80 shadow-xs p-0.5 shrink-0"
+              className="w-9 h-9 rounded-full object-contain shrink-0"
             />
             <div>
               <span className="text-base font-bold tracking-tight text-slate-900">
@@ -231,7 +231,7 @@ export default function DashboardPage() {
               return (
                 <div
                   key={project.id}
-                  className="group rounded-2xl border border-slate-200 bg-white p-5 shadow-xs hover:shadow-md hover:border-slate-300 transition flex flex-col justify-between"
+                  className="group card-lift rounded-2xl border border-slate-200 bg-white p-5 shadow-xs hover:border-slate-300 flex flex-col justify-between"
                 >
                   <div>
                     <div className="flex items-start justify-between gap-3">

@@ -2,17 +2,20 @@ import { useMemo, useState } from 'react';
 import {
   Award,
   CheckCircle2,
+  ClipboardCheck,
   Loader2,
   Pencil,
   Plus,
   Printer,
   Save,
+  Sparkles,
   Trash2,
   X,
 } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
 import SchoolLogo from '../SchoolLogo';
 import { useLanguage } from '../../context/LanguageContext';
+import { getObservationDateString } from '../../utils/date';
 
 const DEFAULT_OBJECTIVES = [
   'Mengembangkan kemampuan berpikir kritis, kreativitas rekayasa, dan inovasi digital melalui proyek STEM berbasis misi.',
@@ -59,6 +62,7 @@ export default function PortalLearningJournalTab({
   themeColor,
   students,
   observations,
+  attendanceRecords = [],
   journals = [],
   onJournalSaved,
   selectedStudentId: externalStudentId,
@@ -77,10 +81,71 @@ export default function PortalLearningJournalTab({
     [students, activeStudentId]
   );
 
-  const latestObservation = useMemo(() => {
-    if (!student) return null;
-    return observations.find((o) => o.student_id === student.id) || null;
+  const studentObservations = useMemo(() => {
+    if (!student) return [];
+    return observations
+      .filter((o) => o.student_id === student.id)
+      .sort((a, b) =>
+        String(getObservationDateString(b)).localeCompare(
+          String(getObservationDateString(a))
+        )
+      );
   }, [observations, student]);
+
+  const latestObservation = studentObservations[0] || null;
+
+  // Hitung otomatis rekap kehadiran semester (gabung observations + attendanceRecords tanpa duplikat tanggal)
+  const autoAttendanceRecap = useMemo(() => {
+    if (!student) return { Hadir: 0, Sakit: 0, Izin: 0, Alpha: 0 };
+    const statusByDate = {};
+    for (const r of attendanceRecords) {
+      if (r.student_id !== student.id) continue;
+      const d = String(r.attendance_date || '').slice(0, 10);
+      if (d && r.status) statusByDate[d] = r.status;
+    }
+    for (const o of studentObservations) {
+      const d = getObservationDateString(o);
+      if (d && o.attendance_status) statusByDate[d] = o.attendance_status;
+    }
+    const totals = { Hadir: 0, Sakit: 0, Izin: 0, Alpha: 0 };
+    Object.values(statusByDate).forEach((st) => {
+      if (totals[st] !== undefined) totals[st] += 1;
+    });
+    return totals;
+  }, [student, studentObservations, attendanceRecords]);
+
+  // Override manual opsional (tersimpan per siswa di localStorage)
+  const overrideStorageKey =
+    student && projectId ? `journal_att_${projectId}_${student.id}` : '';
+  const [attOverrideVersion, setAttOverrideVersion] = useState(0);
+
+  const manualAttendanceOverride = useMemo(() => {
+    if (!overrideStorageKey) return null;
+    try {
+      const raw = localStorage.getItem(overrideStorageKey);
+      return raw ? JSON.parse(raw) : null;
+    } catch {
+      return null;
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [overrideStorageKey, attOverrideVersion]);
+
+  const displayAttendance = manualAttendanceOverride || autoAttendanceRecap;
+
+  // Gabungkan ringkasan observasi menjadi narasi rapi
+  const buildObservationSummaryText = () => {
+    const withNotes = studentObservations.filter(
+      (o) => o.observation_notes && o.observation_notes.trim().length > 0
+    );
+    if (withNotes.length === 0) return '';
+    return withNotes
+      .slice(0, 6)
+      .map(
+        (o) =>
+          `• [${getObservationDateString(o)}] ${o.mission_name || 'Sesi'}: ${o.observation_notes.trim()}`
+      )
+      .join('\n');
+  };
 
   const savedJournal = useMemo(() => {
     if (!student) return null;
@@ -114,6 +179,13 @@ export default function PortalLearningJournalTab({
   const [editObjectives, setEditObjectives] = useState([]);
   const [editSkills, setEditSkills] = useState([]);
   const [editNotes, setEditNotes] = useState('');
+  const [editAtt, setEditAtt] = useState({
+    Hadir: 0,
+    Sakit: 0,
+    Izin: 0,
+    Alpha: 0,
+  });
+  const [useManualAtt, setUseManualAtt] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState('');
 
@@ -124,6 +196,8 @@ export default function PortalLearningJournalTab({
     setEditObjectives([...displayObjectives]);
     setEditSkills(displaySkills.map((s) => ({ ...s })));
     setEditNotes(displayNotes);
+    setEditAtt({ ...displayAttendance });
+    setUseManualAtt(Boolean(manualAttendanceOverride));
     setIsEditing(true);
   };
 
@@ -163,6 +237,15 @@ export default function PortalLearningJournalTab({
             id: savedJournal?.id || `local-journal-${student.id}`,
             updated_at: new Date().toISOString(),
           };
+
+    if (overrideStorageKey) {
+      if (useManualAtt) {
+        localStorage.setItem(overrideStorageKey, JSON.stringify(editAtt));
+      } else {
+        localStorage.removeItem(overrideStorageKey);
+      }
+      setAttOverrideVersion((v) => v + 1);
+    }
 
     onJournalSaved?.(savedRecord);
     setIsEditing(false);
@@ -298,6 +381,50 @@ export default function PortalLearningJournalTab({
             </div>
           </div>
 
+          {/* Rekap Kehadiran (Otomatis dari Absensi & Observasi, bisa disesuaikan manual) */}
+          <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label className="text-xs font-bold uppercase tracking-wider text-slate-700">
+                Rekap Kehadiran Siswa
+              </label>
+              <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-600 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={useManualAtt}
+                  onChange={(e) => {
+                    const checked = e.target.checked;
+                    setUseManualAtt(checked);
+                    if (!checked) setEditAtt({ ...autoAttendanceRecap });
+                  }}
+                  className="rounded border-slate-300 text-indigo-600"
+                />
+                Sesuaikan angka rekap manual
+              </label>
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              {['Hadir', 'Sakit', 'Izin', 'Alpha'].map((st) => (
+                <div key={st}>
+                  <label className="block text-[11px] font-semibold text-slate-500 mb-1">
+                    {st}
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    disabled={!useManualAtt}
+                    value={useManualAtt ? editAtt[st] : autoAttendanceRecap[st]}
+                    onChange={(e) =>
+                      setEditAtt((prev) => ({
+                        ...prev,
+                        [st]: Math.max(0, Number(e.target.value) || 0),
+                      }))
+                    }
+                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-sm font-bold text-slate-900 disabled:bg-slate-100 disabled:text-slate-500"
+                  />
+                </div>
+              ))}
+            </div>
+          </div>
+
           {/* Editable Learning Objectives */}
           <div className="space-y-3">
             <div className="flex items-center justify-between">
@@ -400,16 +527,32 @@ export default function PortalLearningJournalTab({
             </div>
           </div>
 
-          {/* Catatan Tambahan */}
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1">
-              {t('facilitatorNote')}
-            </label>
+          {/* Catatan Tambahan + Tarik Ringkasan dari Observasi */}
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label className="block text-xs font-semibold text-slate-700">
+                {t('facilitatorNote')} / Ringkasan Evaluasi Observasi
+              </label>
+              <button
+                type="button"
+                onClick={() => {
+                  const summary = buildObservationSummaryText();
+                  if (summary) {
+                    setEditNotes(summary);
+                  }
+                }}
+                disabled={studentObservations.length === 0}
+                className="btn-tactile inline-flex items-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-100 disabled:opacity-50"
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                Tarik Ringkasan dari Observasi
+              </button>
+            </div>
             <textarea
-              rows={3}
+              rows={4}
               value={editNotes}
               onChange={(e) => setEditNotes(e.target.value)}
-              placeholder="Catatan khusus perkembangan siswa..."
+              placeholder="Catatan khusus perkembangan siswa atau klik tombol Tarik Ringkasan dari Observasi..."
               className="w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm"
             />
           </div>
@@ -457,6 +600,63 @@ export default function PortalLearningJournalTab({
                   {displayFacilitator}
                 </span>
               </p>
+            </div>
+          </div>
+
+          {/* Rekap Kehadiran Siswa (Otomatis dari Absensi & Observasi) */}
+          <div className="space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <ClipboardCheck className="w-4 h-4 text-emerald-600" />
+                <h4 className="text-xs font-bold uppercase tracking-wider text-slate-700">
+                  Rekap Kehadiran Siswa
+                </h4>
+              </div>
+              <span className="text-[11px] text-slate-400">
+                {manualAttendanceOverride
+                  ? 'Disesuaikan oleh Admin/Guru'
+                  : 'Otomatis dari Absensi & Observasi'}
+              </span>
+            </div>
+            <div className="stagger-children grid grid-cols-2 sm:grid-cols-4 gap-3">
+              {[
+                {
+                  label: 'Hadir',
+                  value: displayAttendance.Hadir,
+                  cls: 'bg-emerald-50 border-emerald-200 text-emerald-800',
+                  num: 'text-emerald-700',
+                },
+                {
+                  label: 'Sakit',
+                  value: displayAttendance.Sakit,
+                  cls: 'bg-sky-50 border-sky-200 text-sky-800',
+                  num: 'text-sky-700',
+                },
+                {
+                  label: 'Izin',
+                  value: displayAttendance.Izin,
+                  cls: 'bg-amber-50 border-amber-200 text-amber-800',
+                  num: 'text-amber-700',
+                },
+                {
+                  label: 'Alpha',
+                  value: displayAttendance.Alpha,
+                  cls: 'bg-rose-50 border-rose-200 text-rose-800',
+                  num: 'text-rose-700',
+                },
+              ].map((card) => (
+                <div
+                  key={card.label}
+                  className={`card-lift rounded-xl border px-4 py-3 text-center ${card.cls}`}
+                >
+                  <p className="text-[11px] font-bold uppercase tracking-wider opacity-80">
+                    {card.label}
+                  </p>
+                  <p className={`mt-1 text-xl font-extrabold ${card.num}`}>
+                    {card.value}x
+                  </p>
+                </div>
+              ))}
             </div>
           </div>
 
@@ -509,11 +709,22 @@ export default function PortalLearningJournalTab({
 
           {displayNotes && (
             <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
-              <p className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-1">
-                {t('facilitatorNote')}
+              <p className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-1.5">
+                {t('facilitatorNote')} &amp; Hasil Observasi
               </p>
-              <p className="text-sm text-slate-700 leading-relaxed">
+              <p className="text-sm text-slate-700 leading-relaxed whitespace-pre-line">
                 {displayNotes}
+              </p>
+            </div>
+          )}
+
+          {!displayNotes && studentObservations.length > 0 && (
+            <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 space-y-2">
+              <p className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                Ringkasan Hasil Observasi Terakhir
+              </p>
+              <p className="text-sm text-slate-700 leading-relaxed whitespace-pre-line">
+                {buildObservationSummaryText()}
               </p>
             </div>
           )}

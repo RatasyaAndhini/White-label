@@ -585,7 +585,7 @@ export default function PortalCurriculumTab({
                   <div
                     key={cls.id}
                     onClick={() => onSelectClass?.(cls.class_name)}
-                    className={`rounded-xl border-2 p-3.5 cursor-pointer transition flex items-start justify-between gap-2 ${
+                    className={`card-lift rounded-xl border-2 p-3.5 cursor-pointer flex items-start justify-between gap-2 ${
                       isSelected
                         ? 'shadow-sm'
                         : 'border-slate-200 bg-slate-50/70 hover:border-slate-300'
@@ -721,7 +721,7 @@ export default function PortalCurriculumTab({
                 key={unit.id}
                 type="button"
                 onClick={() => openMissionDetail(unit)}
-                className="text-left rounded-2xl border border-slate-200 bg-white p-5 shadow-xs hover:shadow-md hover:border-indigo-300 transition flex flex-col justify-between space-y-4"
+                className="card-lift text-left rounded-2xl border border-slate-200 bg-white p-5 shadow-xs hover:border-indigo-300 flex flex-col justify-between space-y-4"
               >
                 <div>
                   <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
