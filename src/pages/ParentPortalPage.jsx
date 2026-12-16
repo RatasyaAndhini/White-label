@@ -23,6 +23,7 @@ import { supabase } from '../lib/supabase';
 import { isInfoCalendarEnabled } from '../constants/features';
 import { useAuth } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
+import SemesterAttendanceDonut from '../components/SemesterAttendanceDonut';
 import SchoolLogo from '../components/SchoolLogo';
 import AttendanceDonutChart from '../components/AttendanceDonutChart';
 import LearningGardenVisual from '../components/portal/LearningGardenVisual';
@@ -52,6 +53,7 @@ export default function ParentPortalPage({
   const [dailyRecords, setDailyRecords] = useState([]);
   const [announcements, setAnnouncements] = useState([]);
   const [calendarEvents, setCalendarEvents] = useState([]);
+  const [curriculumMissions, setCurriculumMissions] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
@@ -116,7 +118,7 @@ export default function ParentPortalPage({
       let journalsData = [];
       let dailyRecordsData = [];
 
-      const [sessRes, annRes, calRes] = await Promise.all([
+      const [sessRes, annRes, calRes, missionsRes] = await Promise.all([
         supabase
           .from('daily_attendance_sessions')
           .select('*')
@@ -132,6 +134,11 @@ export default function ParentPortalPage({
           .select('*')
           .eq('project_id', projectData.id)
           .order('event_date', { ascending: true }),
+        supabase
+          .from('curriculum_missions')
+          .select('*')
+          .eq('project_id', projectData.id)
+          .order('created_at', { ascending: true }),
       ]);
 
       if (linkedStudentIds.length > 0) {
@@ -176,6 +183,7 @@ export default function ParentPortalPage({
       setDailyRecords(dailyRecordsData);
       setAnnouncements(annRes.data || []);
       setCalendarEvents(calRes.data || []);
+      setCurriculumMissions(missionsRes.data || []);
       if (studentsData.length > 0) {
         setSelectedStudentId(studentsData[0].id);
       }
@@ -808,6 +816,17 @@ export default function ParentPortalPage({
                   </div>
                 </form>
               </div>
+            </div>
+
+            {/* Diagram Lingkaran Persentase Kehadiran (Semester 1 & Semester 2) */}
+            <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs">
+              <SemesterAttendanceDonut
+                observations={childObservations}
+                attendanceRecords={dailyRecords}
+                missions={curriculumMissions}
+                studentId={activeStudent.id}
+                size={136}
+              />
             </div>
 
             <div className="rounded-2xl border border-slate-200 bg-white p-6 space-y-4">

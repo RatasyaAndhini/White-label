@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
 import SchoolLogo from '../SchoolLogo';
+import SemesterAttendanceDonut from '../SemesterAttendanceDonut';
 import { useLanguage } from '../../context/LanguageContext';
 import { getObservationDateString } from '../../utils/date';
 
@@ -666,6 +667,14 @@ export default function PortalLearningJournalTab({
                   </p>
                 </div>
               ))}
+            </div>
+            <div className="rounded-xl border border-slate-200 bg-white p-4">
+              <SemesterAttendanceDonut
+                observations={observations}
+                attendanceRecords={attendanceRecords}
+                studentId={student.id}
+                size={124}
+              />
             </div>
           </div>
 

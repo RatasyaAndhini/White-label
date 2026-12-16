@@ -553,59 +553,81 @@ export default function BuilderLivePreview({
                         {[
                           {
                             name: 'Alya Putri Ramadhani',
-                            misi: 'Misi 4',
+                            pct: 85,
                             link: true,
                           },
                           {
                             name: 'Bima Pratama Wijaya',
-                            misi: 'Misi 3',
+                            pct: 90,
                             link: false,
                           },
-                          {
-                            name: 'Citra Kirana Lestari',
-                            misi: 'Misi 5',
-                            link: true,
-                          },
-                          {
-                            name: 'Danish Faizul Haq',
-                            misi: 'Misi 2',
-                            link: false,
-                          },
-                        ].map((st) => (
-                          <div
-                            key={st.name}
-                            className="rounded-xl border border-slate-200 bg-white p-3 space-y-2"
-                          >
-                            <div className="flex items-center justify-between">
-                              <span className="text-xs font-bold text-slate-900">
-                                {st.name}
-                              </span>
-                              <span className="text-[10px] font-semibold text-indigo-600">
-                                {st.misi}
-                              </span>
-                            </div>
-                            <span
-                              className={`inline-flex items-center gap-1 rounded px-2 py-0.5 text-[10px] font-medium ${
-                                st.link
-                                  ? 'bg-emerald-50 text-emerald-700'
-                                  : 'bg-slate-100 text-slate-500'
-                              }`}
+                        ].map((st) => {
+                          const r = 22;
+                          const circ = 2 * Math.PI * r;
+                          const dash = (st.pct / 100) * circ;
+                          return (
+                            <div
+                              key={st.name}
+                              className="card-lift rounded-xl border border-slate-200 bg-white p-3 space-y-2.5"
                             >
-                              <Link2 className="w-2.5 h-2.5" />
-                              {st.link
-                                ? 'Link GDrive Lengkap'
-                                : 'Belum Ada Link GDrive'}
-                            </span>
-                            <div className="pt-1">
-                              <span
-                                className="inline-block rounded-lg px-2.5 py-1 text-[10px] font-semibold text-white"
-                                style={{ backgroundColor: themeColor }}
-                              >
-                                Mulai Observasi
-                              </span>
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-xs font-bold text-slate-900 truncate">
+                                  {st.name}
+                                </span>
+                                <span className="rounded-md bg-slate-100 px-1.5 py-0.5 text-[9px] font-bold text-slate-600">
+                                  Semester 1
+                                </span>
+                              </div>
+
+                              <div className="flex items-center gap-3">
+                                <div className="relative w-14 h-14 shrink-0 flex items-center justify-center">
+                                  <svg width="56" height="56" viewBox="0 0 56 56" className="-rotate-90">
+                                    <circle cx="28" cy="28" r={r} fill="none" stroke="#e2e8f0" strokeWidth="7" />
+                                    <circle
+                                      cx="28"
+                                      cy="28"
+                                      r={r}
+                                      fill="none"
+                                      stroke="#059669"
+                                      strokeWidth="7"
+                                      strokeDasharray={`${dash} ${circ}`}
+                                    />
+                                  </svg>
+                                  <span className="absolute text-[10px] font-extrabold text-slate-900">
+                                    {st.pct}%
+                                  </span>
+                                </div>
+                                <div className="space-y-1 text-[10px] flex-1">
+                                  <div className="flex justify-between text-emerald-700 font-semibold">
+                                    <span>Hadir</span>
+                                    <span>{st.pct}%</span>
+                                  </div>
+                                  <div className="flex justify-between text-sky-700 font-semibold">
+                                    <span>Sakit</span>
+                                    <span>{100 - st.pct}%</span>
+                                  </div>
+                                  <div className="flex justify-between text-slate-400">
+                                    <span>Izin / Alpha</span>
+                                    <span>0%</span>
+                                  </div>
+                                </div>
+                              </div>
+
+                              <div className="pt-1 flex items-center justify-between gap-1.5">
+                                <span
+                                  className="inline-block rounded-lg px-2.5 py-1 text-[10px] font-semibold text-white"
+                                  style={{ backgroundColor: themeColor }}
+                                >
+                                  Absensi &amp; Observasi
+                                </span>
+                                <span className="inline-flex items-center gap-1 text-[9px] font-medium text-slate-500">
+                                  <Link2 className="w-2.5 h-2.5" />
+                                  {st.link ? 'GDrive OK' : 'Belum Ada Link'}
+                                </span>
+                              </div>
                             </div>
-                          </div>
-                        ))}
+                          );
+                        })}
                       </div>
                     </div>
                   )}
