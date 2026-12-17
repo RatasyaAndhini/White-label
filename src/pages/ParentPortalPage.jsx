@@ -516,7 +516,8 @@ export default function ParentPortalPage({
             themeColor={themeColor}
             students={students}
             observations={observations}
-            attendanceRecords={attendanceRecords}
+            missions={curriculumMissions}
+            attendanceRecords={dailyRecords}
             journals={journals}
             selectedStudentId={activeStudent.id}
             hideStudentSelector

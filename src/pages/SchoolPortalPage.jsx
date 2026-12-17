@@ -851,6 +851,7 @@ export default function SchoolPortalPage() {
             themeColor={themeColor}
             students={students}
             observations={observations}
+            missions={curriculumMissions}
             attendanceRecords={attendanceRecords}
             journals={journals}
             onJournalSaved={(savedJ) => {

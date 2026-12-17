@@ -1,3 +1,15 @@
+export function normalizeSemesterLabel(raw) {
+  const val = String(raw || '').trim().toLowerCase();
+  if (!val) return '';
+  if (val.includes('1') || val.includes('ganjil') || val.includes('odd')) {
+    return 'Semester 1';
+  }
+  if (val.includes('2') || val.includes('genap') || val.includes('even')) {
+    return 'Semester 2';
+  }
+  return '';
+}
+
 export function formatMissionLabel(m) {
   if (!m) return '';
   const num = String(m.mission_number || '').trim();

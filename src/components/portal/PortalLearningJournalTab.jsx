@@ -63,6 +63,7 @@ export default function PortalLearningJournalTab({
   themeColor,
   students,
   observations,
+  missions = [],
   attendanceRecords = [],
   journals = [],
   onJournalSaved,
@@ -672,6 +673,7 @@ export default function PortalLearningJournalTab({
               <SemesterAttendanceDonut
                 observations={observations}
                 attendanceRecords={attendanceRecords}
+                missions={missions}
                 studentId={student.id}
                 size={124}
               />

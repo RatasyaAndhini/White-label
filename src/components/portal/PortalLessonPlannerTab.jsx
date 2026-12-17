@@ -1200,8 +1200,12 @@ export default function PortalLessonPlannerTab({
 
       {/* MODAL 1: Single Add / Edit Schedule */}
       {showAddModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
+        <div
+          onClick={() => setShowAddModal(false)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4"
+        >
           <form
+            onClick={(e) => e.stopPropagation()}
             onSubmit={handleSaveSingle}
             className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl space-y-4"
           >
@@ -1387,8 +1391,12 @@ export default function PortalLessonPlannerTab({
 
       {/* MODAL 2: Batch Input Jadwal Mingguan (Flat Array, Isolated per Row ID) */}
       {showBatchModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-3 sm:p-5">
+        <div
+          onClick={() => setShowBatchModal(false)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-3 sm:p-5"
+        >
           <form
+            onClick={(e) => e.stopPropagation()}
             onSubmit={handleSaveBatch}
             className="w-full max-w-5xl max-h-[92vh] rounded-2xl bg-white shadow-2xl flex flex-col overflow-hidden"
           >

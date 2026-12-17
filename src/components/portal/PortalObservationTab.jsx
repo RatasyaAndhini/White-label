@@ -31,8 +31,10 @@ import {
 import {
   formatMissionLabel,
   getMissionsForStudent,
+  normalizeSemesterLabel,
 } from '../../utils/missions';
 import { formatTitleCaseInput, toTitleCase } from '../../utils/text';
+import { getSemesterStyle } from '../../utils/classColor';
 import AttendanceDonutChart from '../AttendanceDonutChart';
 import SemesterAttendanceDonut from '../SemesterAttendanceDonut';
 import PasswordInput from '../PasswordInput';
@@ -137,15 +139,35 @@ export default function PortalObservationTab({
       : students.filter((s) => s.class_name === selectedClass);
   }, [students, selectedClass]);
 
-  // Daftar opsi misi otomatis menyesuaikan kelas dari siswa yang sedang diobservasi
+  // Daftar opsi misi otomatis menyesuaikan kelas dari siswa yang sedang diobservasi (bersih tanpa teks semester)
   const missionOptionsForStudent = useMemo(() => {
-    if (!observeStudent) return MISSION_OPTIONS;
+    if (!observeStudent) {
+      return MISSION_OPTIONS.map((m) => ({ value: m, display: m, semester: '' }));
+    }
     const classMissions = getMissionsForStudent(missions, classes, observeStudent);
     if (classMissions.length > 0) {
-      return classMissions.map((m) => formatMissionLabel(m));
+      return classMissions.map((m) => {
+        const value = formatMissionLabel(m);
+        const sem = normalizeSemesterLabel(m.semester) || 'Semester 1';
+        const num = String(m.mission_number || '').trim();
+        const title = String(m.title || '').trim();
+        const cleanDisplay = num && title ? `${num} — ${title}` : value;
+        return {
+          value,
+          display: cleanDisplay,
+          semester: sem,
+        };
+      });
     }
-    return MISSION_OPTIONS;
+    return MISSION_OPTIONS.map((m) => ({ value: m, display: m, semester: '' }));
   }, [observeStudent, classes, missions]);
+
+  const selectedMissionSemester = useMemo(() => {
+    const matched = missionOptionsForStudent.find(
+      (opt) => opt.value === missionName
+    );
+    return matched?.semester || '';
+  }, [missionOptionsForStudent, missionName]);
 
   const openObserveModal = (student, presetMissionLabel = null) => {
     const todayObs = todayObservationByStudent[student.id];
@@ -276,6 +298,16 @@ export default function PortalObservationTab({
     }
 
     setSavingObs(false);
+    if (selectedMissionSemester && savedRecord?.id) {
+      try {
+        localStorage.setItem(
+          `obs_sem_${projectId}_${savedRecord.id}`,
+          selectedMissionSemester
+        );
+      } catch {
+        // ignore storage errors
+      }
+    }
     onObservationSaved(savedRecord);
     setObserveStudent(null);
   };
@@ -568,9 +600,6 @@ export default function PortalObservationTab({
                         ? `${isEn ? 'Status' : 'Absen'}: ${statusLabel(attStatus)}`
                         : t('statusNotMarked')}
                     </span>
-                    <span className="rounded-md bg-indigo-50 px-2 py-0.5 text-[11px] font-semibold text-indigo-700">
-                      {obs?.mission_name || latestObs?.mission_name || t('noMissionYet')}
-                    </span>
                     <span
                       className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-medium ${
                         hasGdrive
@@ -624,8 +653,12 @@ export default function PortalObservationTab({
 
       {/* Modal Let's Observe */}
       {observeStudent && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 overflow-y-auto">
+        <div
+          onClick={() => setObserveStudent(null)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 overflow-y-auto"
+        >
           <form
+            onClick={(e) => e.stopPropagation()}
             onSubmit={handleSaveObservation}
             className="w-full max-w-lg rounded-2xl bg-white p-6 shadow-xl space-y-4 my-8"
           >
@@ -701,15 +734,53 @@ export default function PortalObservationTab({
                   onChange={(e) => setMissionName(e.target.value)}
                   className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm"
                 >
-                  {!missionOptionsForStudent.includes(missionName) && missionName && (
-                    <option value={missionName}>{missionName}</option>
-                  )}
-                  {missionOptionsForStudent.map((m) => (
-                    <option key={m} value={m}>
-                      {m}
+                  <option value="">
+                    {isEn ? '— Select curriculum mission —' : '— Pilih misi kurikulum —'}
+                  </option>
+                  {!missionOptionsForStudent.some((o) => o.value === missionName) &&
+                    missionName && (
+                      <option value={missionName}>{missionName}</option>
+                    )}
+                  {missionOptionsForStudent.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.display}
                     </option>
                   ))}
                 </select>
+              </div>
+
+              {/* Field Semester Terpisah & Terisi Otomatis (Read-Only) */}
+              <div>
+                <label className="block text-xs font-bold text-slate-800 mb-1.5">
+                  {t('semesterFieldLabel')}
+                </label>
+                {(() => {
+                  const semStyle = getSemesterStyle(selectedMissionSemester);
+                  if (!selectedMissionSemester) {
+                    return (
+                      <div className="w-full rounded-xl border border-slate-200 bg-slate-100/80 px-3.5 py-2 text-xs text-slate-400 italic select-none">
+                        {t('semesterAutoPlaceholder')}
+                      </div>
+                    );
+                  }
+                  return (
+                    <div
+                      className={`w-full rounded-xl border px-3.5 py-2 flex items-center justify-between gap-2 select-none ${semStyle.badgeClass}`}
+                    >
+                      <div className="flex items-center gap-2">
+                        <span
+                          className={`w-2 h-2 rounded-full ${semStyle.dotClass}`}
+                        />
+                        <span className="text-xs font-bold">
+                          {semStyle.label}
+                        </span>
+                      </div>
+                      <span className="text-[10px] font-medium opacity-80">
+                        {t('semesterAutoHint')}
+                      </span>
+                    </div>
+                  );
+                })()}
               </div>
             </div>
 
@@ -805,8 +876,14 @@ export default function PortalObservationTab({
 
       {/* Modal Pratinjau Kehadiran Semester (Donut Chart) */}
       {previewStudent && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
-          <div className="w-full max-w-lg rounded-2xl bg-white shadow-2xl overflow-hidden">
+        <div
+          onClick={() => setPreviewStudent(null)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-lg rounded-2xl bg-white shadow-2xl overflow-hidden"
+          >
             <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between gap-3 bg-slate-50/70">
               <div>
                 <h3 className="text-base font-bold text-slate-900">
@@ -825,52 +902,13 @@ export default function PortalObservationTab({
               </button>
             </div>
 
-            <div className="p-6 space-y-5">
+            <div className="p-6">
               <SemesterAttendanceDonut
                 observations={observations}
                 missions={missions}
                 studentId={previewStudent.id}
-                size={132}
+                size={136}
               />
-
-              {(() => {
-                const latest =
-                  todayObservationByStudent[previewStudent.id] ||
-                  latestObservationByStudent[previewStudent.id];
-                if (!latest) return null;
-                return (
-                  <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-2">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span
-                        className="rounded-md px-2.5 py-0.5 text-[11px] font-bold text-white"
-                        style={{ backgroundColor: themeColor }}
-                      >
-                        {latest.mission_name}
-                      </span>
-                      <span className="text-[11px] text-slate-500">
-                        {getObservationDateString(latest)}
-                      </span>
-                    </div>
-                    <p className="text-xs text-slate-700 leading-relaxed">
-                      {latest.observation_notes || t('noNotesYet')}
-                    </p>
-                    {latest.gdrive_photo_url && (
-                      <a
-                        href={latest.gdrive_photo_url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1.5 text-xs font-semibold text-indigo-600 hover:underline"
-                      >
-                        <FolderOpen className="w-3.5 h-3.5" />
-                        {isEn
-                          ? 'Open Google Drive Documentation'
-                          : 'Buka Link Dokumentasi Google Drive'}
-                        <ExternalLink className="w-3 h-3" />
-                      </a>
-                    )}
-                  </div>
-                );
-              })()}
             </div>
           </div>
         </div>
@@ -878,8 +916,12 @@ export default function PortalObservationTab({
 
       {/* Modal Add Child + Wajib Akun Orang Tua */}
       {showAddChild && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 overflow-y-auto">
+        <div
+          onClick={() => setShowAddChild(false)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 overflow-y-auto"
+        >
           <form
+            onClick={(e) => e.stopPropagation()}
             onSubmit={handleAddChildAndParent}
             className="w-full max-w-lg rounded-2xl bg-white p-6 shadow-xl space-y-4 my-8"
           >

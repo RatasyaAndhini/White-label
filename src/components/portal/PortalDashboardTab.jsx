@@ -1,10 +1,12 @@
 import {
   BookOpen,
   Calendar,
-  CalendarPlus,
+  CalendarRange,
+  ClipboardCheck,
   ClipboardList,
   Clock,
   FileCheck2,
+  FileSpreadsheet,
   Plus,
   Sparkles,
   Users,
@@ -141,39 +143,59 @@ export default function PortalDashboardTab({
             </p>
           </div>
 
-          <div className="flex flex-wrap gap-2.5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 w-full lg:w-[336px] shrink-0">
             <button
               type="button"
               onClick={() => onNavigateTab('planner')}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-white text-slate-900 px-3.5 py-2 text-xs font-semibold shadow-xs hover:bg-slate-100 transition"
+              className="btn-tactile w-full inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-xl bg-white text-slate-900 px-4 py-2.5 text-xs font-semibold shadow-xs hover:bg-slate-100"
             >
-              <CalendarPlus className="w-3.5 h-3.5" />
-              {t('scheduleToday')}
+              <Calendar className="w-3.5 h-3.5 shrink-0" />
+              <span>{t('ctaPlanLessons')}</span>
             </button>
             <button
               type="button"
               onClick={() => onNavigateTab('observation')}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-white/15 border border-white/25 text-white px-3.5 py-2 text-xs font-semibold hover:bg-white/25 transition"
+              className="btn-tactile w-full inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-xl bg-white/15 border border-white/25 text-white px-4 py-2.5 text-xs font-semibold hover:bg-white/25"
             >
-              <Plus className="w-3.5 h-3.5" />
-              {t('logObservation')}
+              <ClipboardCheck className="w-3.5 h-3.5 shrink-0" />
+              <span>{t('ctaLogObservation')}</span>
             </button>
             <button
               type="button"
-              onClick={() => onNavigateTab('planner')}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-white/15 border border-white/25 text-white px-3.5 py-2 text-xs font-semibold hover:bg-white/25 transition"
+              onClick={() => onNavigateTab('curriculum')}
+              className="btn-tactile w-full inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-xl bg-white/15 border border-white/25 text-white px-4 py-2.5 text-xs font-semibold hover:bg-white/25"
             >
-              <Calendar className="w-3.5 h-3.5" />
-              {t('openPlanner')}
+              <BookOpen className="w-3.5 h-3.5 shrink-0" />
+              <span>{t('ctaManageMissions')}</span>
             </button>
             <button
               type="button"
               onClick={() => onNavigateTab('journal')}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-white/15 border border-white/25 text-white px-3.5 py-2 text-xs font-semibold hover:bg-white/25 transition"
+              className="btn-tactile w-full inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-xl bg-white/15 border border-white/25 text-white px-4 py-2.5 text-xs font-semibold hover:bg-white/25"
             >
-              <BookOpen className="w-3.5 h-3.5" />
-              {t('learningJournal')}
+              <FileSpreadsheet className="w-3.5 h-3.5 shrink-0" />
+              <span>{t('ctaCreateReport')}</span>
             </button>
+            <button
+              type="button"
+              onClick={() => onNavigateTab('info_calendar')}
+              className={`btn-tactile w-full inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-xl bg-white/15 border border-white/25 text-white px-4 py-2.5 text-xs font-semibold hover:bg-white/25 ${
+                role !== 'ADMIN' ? 'sm:col-span-2' : ''
+              }`}
+            >
+              <CalendarRange className="w-3.5 h-3.5 shrink-0" />
+              <span>{t('ctaManageEvents')}</span>
+            </button>
+            {role === 'ADMIN' && (
+              <button
+                type="button"
+                onClick={() => onNavigateTab('accounts')}
+                className="btn-tactile w-full inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-xl bg-white/15 border border-white/25 text-white px-4 py-2.5 text-xs font-semibold hover:bg-white/25"
+              >
+                <Users className="w-3.5 h-3.5 shrink-0" />
+                <span>{t('ctaAddAccount')}</span>
+              </button>
+            )}
           </div>
         </div>
       </div>
@@ -209,10 +231,15 @@ export default function PortalDashboardTab({
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         <div className="lg:col-span-7 rounded-2xl border border-slate-200 bg-white p-5 space-y-4">
           <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-            <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-              <Clock className="w-4 h-4 text-indigo-600" />
-              {t('todaySchedule')}
-            </h3>
+            <div>
+              <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                <Clock className="w-4 h-4 text-indigo-600" />
+                {t('tabPlanner')}
+              </h3>
+              <p className="text-[11px] text-slate-400 mt-0.5">
+                {t('todaySchedule')}
+              </p>
+            </div>
             <button
               type="button"
               onClick={() => onNavigateTab('planner')}
@@ -271,9 +298,10 @@ export default function PortalDashboardTab({
             <div>
               <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
                 <ClipboardList className="w-4 h-4 text-amber-600" />
-                {t('needsObservation')}
+                {t('tabObservation')}
               </h3>
               <p className="text-[11px] text-slate-400 mt-0.5">
+                {t('needsObservation')} •{' '}
                 {workday
                   ? isEn
                     ? `Date: ${todayStr} (Mon–Fri)`

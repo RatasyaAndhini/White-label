@@ -598,17 +598,33 @@ export default function BuilderLivePreview({
                                   </span>
                                 </div>
                                 <div className="space-y-1 text-[10px] flex-1">
-                                  <div className="flex justify-between text-emerald-700 font-semibold">
-                                    <span>Hadir</span>
-                                    <span>{st.pct}%</span>
+                                  <div className="flex items-center justify-between text-emerald-700 font-semibold">
+                                    <span className="inline-flex items-center gap-1">
+                                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-600" />
+                                      Hadir
+                                    </span>
+                                    <span>{st.pct}% (17x)</span>
                                   </div>
-                                  <div className="flex justify-between text-sky-700 font-semibold">
-                                    <span>Sakit</span>
-                                    <span>{100 - st.pct}%</span>
+                                  <div className="flex items-center justify-between text-sky-700 font-semibold">
+                                    <span className="inline-flex items-center gap-1">
+                                      <span className="w-1.5 h-1.5 rounded-full bg-sky-600" />
+                                      Sakit
+                                    </span>
+                                    <span>{100 - st.pct}% (2x)</span>
                                   </div>
-                                  <div className="flex justify-between text-slate-400">
-                                    <span>Izin / Alpha</span>
-                                    <span>0%</span>
+                                  <div className="flex items-center justify-between text-amber-700 font-semibold">
+                                    <span className="inline-flex items-center gap-1">
+                                      <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
+                                      Izin
+                                    </span>
+                                    <span>0% (0x)</span>
+                                  </div>
+                                  <div className="flex items-center justify-between text-rose-700 font-semibold">
+                                    <span className="inline-flex items-center gap-1">
+                                      <span className="w-1.5 h-1.5 rounded-full bg-rose-600" />
+                                      Alpha
+                                    </span>
+                                    <span>0% (0x)</span>
                                   </div>
                                 </div>
                               </div>
@@ -984,20 +1000,17 @@ export default function BuilderLivePreview({
                           <div className="flex items-center justify-between">
                             <span className="text-[11px] font-bold text-slate-900 flex items-center gap-1.5">
                               <CalendarCheck2 className="w-3.5 h-3.5 text-indigo-600" />
-                              Kehadiran &amp; Rekap Semester
+                              Persentase Kehadiran — Semester 1
                             </span>
                             <span className="rounded-full bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[9px] font-bold text-emerald-700">
-                              Status Hari Ini: Hadir
+                              85% Hadir
                             </span>
                           </div>
-                          <p className="text-[10px] text-slate-600">
-                            Materi hari ini: Misi 4 — Merangkai Roda Gigi &amp; Energi Angin
-                          </p>
                           <div className="grid grid-cols-4 gap-1.5 text-center text-[10px] font-bold">
-                            <div className="rounded-lg bg-emerald-50 text-emerald-800 py-1">Hadir: 18x</div>
-                            <div className="rounded-lg bg-sky-50 text-sky-800 py-1">Sakit: 2x</div>
-                            <div className="rounded-lg bg-amber-50 text-amber-800 py-1">Izin: 1x</div>
-                            <div className="rounded-lg bg-rose-50 text-rose-800 py-1">Alpha: 0x</div>
+                            <div className="rounded-lg bg-emerald-50 text-emerald-800 py-1">Hadir: 85% (17x)</div>
+                            <div className="rounded-lg bg-sky-50 text-sky-800 py-1">Sakit: 10% (2x)</div>
+                            <div className="rounded-lg bg-amber-50 text-amber-800 py-1">Izin: 5% (1x)</div>
+                            <div className="rounded-lg bg-rose-50 text-rose-800 py-1">Alpha: 0% (0x)</div>
                           </div>
                         </div>
                       )}

@@ -50,6 +50,17 @@ export default function SemesterAttendanceDonut({
     };
 
     const resolveSemesterForObs = (obs) => {
+      if (obs.project_id && obs.id) {
+        try {
+          const savedSem = localStorage.getItem(
+            `obs_sem_${obs.project_id}_${obs.id}`
+          );
+          const fromSaved = normalizeSemesterFromText(savedSem);
+          if (fromSaved) return fromSaved;
+        } catch {
+          // ignore storage errors
+        }
+      }
       const mName = String(obs.mission_name || '').trim().toLowerCase();
       if (mName && missions.length > 0) {
         const matched = missions.find((m) => {
@@ -65,6 +76,8 @@ export default function SemesterAttendanceDonut({
         const fromMission = normalizeSemesterFromText(matched?.semester);
         if (fromMission) return fromMission;
       }
+      if (mName.includes('semester 1') || mName.includes('ganjil')) return 1;
+      if (mName.includes('semester 2') || mName.includes('genap')) return 2;
       return getSemesterFromDateStr(getObservationDateString(obs));
     };
 
@@ -217,34 +230,33 @@ export default function SemesterAttendanceDonut({
           </div>
         </div>
 
-        {/* Legenda & Rincian */}
+        {/* Legenda & Rincian Lengkap (Selalu tampil ke-4 status) */}
         <div className="flex-1 w-full space-y-2">
-          {total === 0 ? (
-            <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50/70 px-4 py-3 text-xs text-slate-500 text-center sm:text-left">
-              {t('noAttendanceInSemester')}
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              {segments.map((seg) => (
-                <div
-                  key={seg.key}
-                  className="flex items-center justify-between gap-2 rounded-xl border border-slate-200/80 bg-slate-50/70 px-3 py-2 text-xs"
-                >
-                  <div className="flex items-center gap-2 min-w-0">
-                    <span
-                      className="w-2.5 h-2.5 rounded-full shrink-0"
-                      style={{ backgroundColor: seg.color }}
-                    />
-                    <span className="font-semibold text-slate-700 truncate">
-                      {seg.label}
-                    </span>
-                  </div>
-                  <span className="font-bold text-slate-900 shrink-0 tabular-nums">
-                    {pct(seg.value)}% ({seg.value}x)
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            {segments.map((seg) => (
+              <div
+                key={seg.key}
+                className="flex items-center justify-between gap-2 rounded-xl border border-slate-200/80 bg-slate-50/70 px-3 py-2 text-xs"
+              >
+                <div className="flex items-center gap-2 min-w-0">
+                  <span
+                    className="w-2.5 h-2.5 rounded-full shrink-0"
+                    style={{ backgroundColor: seg.color }}
+                  />
+                  <span className="font-semibold text-slate-700 truncate">
+                    {seg.label}
                   </span>
                 </div>
-              ))}
-            </div>
+                <span className="font-bold text-slate-900 shrink-0 tabular-nums">
+                  {pct(seg.value)}% ({seg.value}x)
+                </span>
+              </div>
+            ))}
+          </div>
+          {total === 0 && (
+            <p className="text-[11px] text-slate-400 italic text-center sm:text-left">
+              {t('noAttendanceInSemester')}
+            </p>
           )}
         </div>
       </div>

@@ -161,6 +161,15 @@ export const TRANSLATIONS = {
     attendancePercentage: 'Persentase Kehadiran',
     noAttendanceInSemester: 'Belum ada data kehadiran di semester ini',
     attendancePreviewTitle: 'Pratinjau Kehadiran',
+    semesterFieldLabel: 'Semester',
+    semesterAutoPlaceholder: 'Otomatis terisi setelah memilih misi',
+    semesterAutoHint: 'Terisi otomatis dari Kurikulum',
+    ctaPlanLessons: 'Atur Jadwal',
+    ctaLogObservation: 'Catat Observasi',
+    ctaManageMissions: 'Kelola Misi',
+    ctaCreateReport: 'Buat Rapor',
+    ctaManageEvents: 'Atur Agenda',
+    ctaAddAccount: 'Tambah Akun',
 
     // Parent Portal
     parentPortalBadge: 'PORTAL ORANG TUA',
@@ -340,6 +349,15 @@ export const TRANSLATIONS = {
     attendancePercentage: 'Attendance Percentage',
     noAttendanceInSemester: 'No attendance data for this semester yet',
     attendancePreviewTitle: 'Attendance Preview',
+    semesterFieldLabel: 'Semester',
+    semesterAutoPlaceholder: 'Auto-filled after selecting a mission',
+    semesterAutoHint: 'Auto-filled from Curriculum',
+    ctaPlanLessons: 'Plan Lessons',
+    ctaLogObservation: 'Log Observation',
+    ctaManageMissions: 'Manage Missions',
+    ctaCreateReport: 'Create Report',
+    ctaManageEvents: 'Manage Events',
+    ctaAddAccount: 'Add Account',
 
     // Parent Portal
     parentPortalBadge: 'PARENT PORTAL',

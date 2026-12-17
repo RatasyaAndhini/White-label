@@ -69,7 +69,23 @@ export default function GlobalModalScrollLock() {
       attributeFilter: ['class', 'style'],
     });
 
+    const handleKeyDown = (e) => {
+      if (e.key !== 'Escape') return;
+      const overlays = Array.from(document.querySelectorAll('div.fixed.inset-0'));
+      const visibleOverlays = overlays.filter((el) => {
+        const style = window.getComputedStyle(el);
+        return style.display !== 'none' && style.visibility !== 'hidden';
+      });
+      if (visibleOverlays.length > 0) {
+        const topOverlay = visibleOverlays[visibleOverlays.length - 1];
+        topOverlay.click();
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+
     return () => {
+      window.removeEventListener('keydown', handleKeyDown);
       observer.disconnect();
       unlockScroll();
     };

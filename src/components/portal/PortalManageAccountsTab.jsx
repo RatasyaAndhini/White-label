@@ -313,8 +313,12 @@ export default function PortalManageAccountsTab({
 
       {/* Modal Create / Edit Akun */}
       {showModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
+        <div
+          onClick={() => setShowModal(false)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4"
+        >
           <form
+            onClick={(e) => e.stopPropagation()}
             onSubmit={handleSubmit}
             className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl space-y-4"
           >

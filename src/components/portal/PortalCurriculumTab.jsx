@@ -19,6 +19,7 @@ import {
 import { supabase } from '../../lib/supabase';
 import { useLanguage } from '../../context/LanguageContext';
 import { formatTitleCaseInput, toTitleCase } from '../../utils/text';
+import { getClassAccent, getSemesterStyle } from '../../utils/classColor';
 import {
   getCanvaEmbedUrl,
   getGoogleDriveVideoEmbedUrl,
@@ -580,12 +581,15 @@ export default function PortalCurriculumTab({
                 const missionCount = missions.filter(
                   (m) => m.class_id === cls.id
                 ).length;
+                const classAccent = getClassAccent(cls.class_name);
 
                 return (
                   <div
                     key={cls.id}
                     onClick={() => onSelectClass?.(cls.class_name)}
-                    className={`card-lift rounded-xl border-2 p-3.5 cursor-pointer flex items-start justify-between gap-2 ${
+                    className={`card-lift rounded-xl border p-3.5 cursor-pointer flex items-start justify-between gap-2 ${
+                      classAccent.borderLeftClass
+                    } ${
                       isSelected
                         ? 'shadow-sm'
                         : 'border-slate-200 bg-slate-50/70 hover:border-slate-300'
@@ -601,6 +605,9 @@ export default function PortalCurriculumTab({
                   >
                     <div className="min-w-0">
                       <div className="flex items-center gap-2">
+                        <span
+                          className={`w-2 h-2 rounded-full shrink-0 ${classAccent.dotClass}`}
+                        />
                         <p className="text-sm font-bold text-slate-900 truncate">
                           {cls.class_name}
                         </p>
@@ -668,19 +675,19 @@ export default function PortalCurriculumTab({
           />
         </div>
 
-        <div className="inline-flex rounded-xl bg-slate-100 p-1 shrink-0">
+        <div className="inline-flex rounded-xl bg-slate-100 p-1 shrink-0 gap-1">
           {[
-            { key: 'ALL', label: t('allTerms') },
-            { key: 'Semester 1', label: 'Semester 1' },
-            { key: 'Semester 2', label: 'Semester 2' },
+            { key: 'ALL', label: t('allTerms'), activeCls: 'bg-white text-slate-900 shadow-xs' },
+            { key: 'Semester 1', label: 'Semester 1', activeCls: 'bg-sky-600 text-white shadow-xs' },
+            { key: 'Semester 2', label: 'Semester 2', activeCls: 'bg-emerald-600 text-white shadow-xs' },
           ].map((item) => (
             <button
               key={item.key}
               type="button"
               onClick={() => setTermFilter(item.key)}
-              className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition ${
+              className={`btn-tactile px-3.5 py-1.5 rounded-lg text-xs font-semibold ${
                 termFilter === item.key
-                  ? 'bg-white text-slate-900 shadow-xs'
+                  ? item.activeCls
                   : 'text-slate-500 hover:text-slate-800'
               }`}
             >
@@ -715,13 +722,15 @@ export default function PortalCurriculumTab({
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
           {filteredMissions.map((unit) => {
             const ownerClass = unit.class_id ? classById[unit.class_id] : null;
-            const semesterLabel = normalizeSemesterLabel(unit.semester);
+            const classLabel = ownerClass ? ownerClass.class_name : 'Umum';
+            const classAccent = getClassAccent(classLabel);
+            const semStyle = getSemesterStyle(unit.semester);
             return (
               <button
                 key={unit.id}
                 type="button"
                 onClick={() => openMissionDetail(unit)}
-                className="card-lift text-left rounded-2xl border border-slate-200 bg-white p-5 shadow-xs hover:border-indigo-300 flex flex-col justify-between space-y-4"
+                className={`card-lift text-left rounded-2xl border border-slate-200 bg-white p-5 shadow-xs hover:border-indigo-300 flex flex-col justify-between space-y-4 ${semStyle.borderTopClass}`}
               >
                 <div>
                   <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
@@ -732,11 +741,18 @@ export default function PortalCurriculumTab({
                       {unit.mission_number}
                     </span>
                     <div className="flex items-center gap-1.5">
-                      <span className="rounded-md bg-indigo-50 border border-indigo-200 px-2 py-0.5 text-[10px] font-semibold text-indigo-700">
-                        {ownerClass ? ownerClass.class_name : 'Umum'}
+                      <span
+                        className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[10px] font-semibold ${classAccent.badgeClass}`}
+                      >
+                        <span
+                          className={`w-1.5 h-1.5 rounded-full ${classAccent.dotClass}`}
+                        />
+                        {classLabel}
                       </span>
-                      <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-600">
-                        {semesterLabel}
+                      <span
+                        className={`rounded-md border px-2 py-0.5 text-[10px] font-semibold ${semStyle.badgeClass}`}
+                      >
+                        {semStyle.label}
                       </span>
                     </div>
                   </div>
@@ -785,8 +801,14 @@ export default function PortalCurriculumTab({
 
       {/* POP-UP MODAL DETAIL MISI (+ EMBED PPT CANVA & VIDEO DRIVE + EDIT MISI) */}
       {selectedMission && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4 overflow-y-auto">
-          <div className="w-full max-w-4xl rounded-2xl bg-white shadow-2xl border border-slate-200 overflow-hidden my-6 flex flex-col max-h-[90vh]">
+        <div
+          onClick={() => setSelectedMission(null)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4 overflow-y-auto"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-4xl rounded-2xl bg-white shadow-2xl border border-slate-200 overflow-hidden my-6 flex flex-col max-h-[90vh]"
+          >
             <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between gap-4 shrink-0 bg-white">
               <div className="flex flex-wrap items-center gap-2 min-w-0">
                 <span
@@ -795,14 +817,31 @@ export default function PortalCurriculumTab({
                 >
                   {selectedMission.mission_number}
                 </span>
-                <span className="rounded-md bg-indigo-50 border border-indigo-200 px-2.5 py-1 text-xs font-semibold text-indigo-700 shrink-0">
-                  {selectedMission.class_id && classById[selectedMission.class_id]
-                    ? classById[selectedMission.class_id].class_name
-                    : 'Umum'}
-                </span>
-                <span className="rounded-md bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-700 shrink-0">
-                  {normalizeSemesterLabel(selectedMission.semester)}
-                </span>
+                {(() => {
+                  const detailClassLabel =
+                    selectedMission.class_id && classById[selectedMission.class_id]
+                      ? classById[selectedMission.class_id].class_name
+                      : 'Umum';
+                  const detailClassAccent = getClassAccent(detailClassLabel);
+                  const detailSemStyle = getSemesterStyle(selectedMission.semester);
+                  return (
+                    <>
+                      <span
+                        className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-semibold shrink-0 ${detailClassAccent.badgeClass}`}
+                      >
+                        <span
+                          className={`w-1.5 h-1.5 rounded-full ${detailClassAccent.dotClass}`}
+                        />
+                        {detailClassLabel}
+                      </span>
+                      <span
+                        className={`rounded-md border px-2.5 py-1 text-xs font-semibold shrink-0 ${detailSemStyle.badgeClass}`}
+                      >
+                        {detailSemStyle.label}
+                      </span>
+                    </>
+                  );
+                })()}
                 <h3 className="text-base sm:text-lg font-bold text-slate-900 truncate">
                   {selectedMission.title}
                 </h3>
@@ -1052,8 +1091,12 @@ export default function PortalCurriculumTab({
 
       {/* Modal Add Curriculum Unit (+ Combobox Nama Misi & Anti-Dobel per Kelas) */}
       {showAddModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 overflow-y-auto">
+        <div
+          onClick={() => setShowAddModal(false)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 overflow-y-auto"
+        >
           <form
+            onClick={(e) => e.stopPropagation()}
             onSubmit={handleAddMission}
             className="w-full max-w-lg rounded-2xl bg-white p-6 shadow-xl space-y-4 my-8"
           >
