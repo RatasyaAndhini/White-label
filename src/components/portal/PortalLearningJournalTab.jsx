@@ -69,6 +69,8 @@ export default function PortalLearningJournalTab({
   onJournalSaved,
   selectedStudentId: externalStudentId,
   hideStudentSelector = false,
+  hideHeaderActions = false,
+  hideAttendanceSection = false,
 }) {
   const { t } = useLanguage();
   const [internalStudentId, setInternalStudentId] = useState(
@@ -257,7 +259,8 @@ export default function PortalLearningJournalTab({
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 print:hidden">
+      {!hideHeaderActions && (
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 print:hidden">
         <div>
           <h2 className="text-xl font-bold text-slate-900">
             {t('journalTitle')}
@@ -303,6 +306,7 @@ export default function PortalLearningJournalTab({
           </button>
         </div>
       </div>
+      )}
 
       {saveSuccess && (
         <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-semibold text-emerald-800 flex items-center gap-2">
@@ -615,6 +619,7 @@ export default function PortalLearningJournalTab({
           </div>
 
           {/* Rekap Kehadiran Siswa (Otomatis dari Absensi & Observasi) */}
+          {!hideAttendanceSection && (
           <div className="space-y-2.5">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
@@ -679,6 +684,7 @@ export default function PortalLearningJournalTab({
               />
             </div>
           </div>
+          )}
 
           <div
             className="rounded-xl p-4 border space-y-2"

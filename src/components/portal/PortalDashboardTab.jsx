@@ -129,8 +129,8 @@ export default function PortalDashboardTab({
           background: `linear-gradient(135deg, ${themeColor} 0%, #1e293b 100%)`,
         }}
       >
-        <div className="relative z-10 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-5">
-          <div>
+        <div className="relative z-10 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-6">
+          <div className="flex-1 min-w-0">
             <div className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-xs font-semibold backdrop-blur-xs mb-3">
               <Sparkles className="w-3.5 h-3.5" />
               {selectedClass === 'ALL' ? t('allClassesOverview') : selectedClass}
@@ -143,56 +143,56 @@ export default function PortalDashboardTab({
             </p>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 w-full lg:w-[336px] shrink-0">
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 w-full lg:w-auto lg:min-w-[460px] shrink-0">
             <button
               type="button"
               onClick={() => onNavigateTab('planner')}
-              className="btn-tactile w-full inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-xl bg-white text-slate-900 px-4 py-2.5 text-xs font-semibold shadow-xs hover:bg-slate-100"
+              className="w-full h-10 px-4 rounded-xl text-[13px] font-medium bg-white text-slate-900 shadow-sm hover:bg-slate-50 inline-flex items-center justify-center gap-2 whitespace-nowrap transition-all duration-200 active:scale-[0.97]"
             >
-              <Calendar className="w-3.5 h-3.5 shrink-0" />
+              <Calendar className="w-4 h-4 shrink-0" />
               <span>{t('ctaPlanLessons')}</span>
             </button>
             <button
               type="button"
               onClick={() => onNavigateTab('observation')}
-              className="btn-tactile w-full inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-xl bg-white/15 border border-white/25 text-white px-4 py-2.5 text-xs font-semibold hover:bg-white/25"
+              className="w-full h-10 px-4 rounded-xl text-[13px] font-medium bg-white/10 hover:bg-white/20 backdrop-blur-md border border-white/15 hover:border-white/30 text-white inline-flex items-center justify-center gap-2 whitespace-nowrap transition-all duration-200 active:scale-[0.97]"
             >
-              <ClipboardCheck className="w-3.5 h-3.5 shrink-0" />
+              <ClipboardCheck className="w-4 h-4 shrink-0" />
               <span>{t('ctaLogObservation')}</span>
             </button>
             <button
               type="button"
               onClick={() => onNavigateTab('curriculum')}
-              className="btn-tactile w-full inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-xl bg-white/15 border border-white/25 text-white px-4 py-2.5 text-xs font-semibold hover:bg-white/25"
+              className="w-full h-10 px-4 rounded-xl text-[13px] font-medium bg-white/10 hover:bg-white/20 backdrop-blur-md border border-white/15 hover:border-white/30 text-white inline-flex items-center justify-center gap-2 whitespace-nowrap transition-all duration-200 active:scale-[0.97]"
             >
-              <BookOpen className="w-3.5 h-3.5 shrink-0" />
+              <BookOpen className="w-4 h-4 shrink-0" />
               <span>{t('ctaManageMissions')}</span>
             </button>
             <button
               type="button"
               onClick={() => onNavigateTab('journal')}
-              className="btn-tactile w-full inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-xl bg-white/15 border border-white/25 text-white px-4 py-2.5 text-xs font-semibold hover:bg-white/25"
+              className="w-full h-10 px-4 rounded-xl text-[13px] font-medium bg-white/10 hover:bg-white/20 backdrop-blur-md border border-white/15 hover:border-white/30 text-white inline-flex items-center justify-center gap-2 whitespace-nowrap transition-all duration-200 active:scale-[0.97]"
             >
-              <FileSpreadsheet className="w-3.5 h-3.5 shrink-0" />
+              <FileSpreadsheet className="w-4 h-4 shrink-0" />
               <span>{t('ctaCreateReport')}</span>
             </button>
             <button
               type="button"
               onClick={() => onNavigateTab('info_calendar')}
-              className={`btn-tactile w-full inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-xl bg-white/15 border border-white/25 text-white px-4 py-2.5 text-xs font-semibold hover:bg-white/25 ${
+              className={`w-full h-10 px-4 rounded-xl text-[13px] font-medium bg-white/10 hover:bg-white/20 backdrop-blur-md border border-white/15 hover:border-white/30 text-white inline-flex items-center justify-center gap-2 whitespace-nowrap transition-all duration-200 active:scale-[0.97] ${
                 role !== 'ADMIN' ? 'sm:col-span-2' : ''
               }`}
             >
-              <CalendarRange className="w-3.5 h-3.5 shrink-0" />
+              <CalendarRange className="w-4 h-4 shrink-0" />
               <span>{t('ctaManageEvents')}</span>
             </button>
             {role === 'ADMIN' && (
               <button
                 type="button"
                 onClick={() => onNavigateTab('accounts')}
-                className="btn-tactile w-full inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-xl bg-white/15 border border-white/25 text-white px-4 py-2.5 text-xs font-semibold hover:bg-white/25"
+                className="w-full h-10 px-4 rounded-xl text-[13px] font-medium bg-white/10 hover:bg-white/20 backdrop-blur-md border border-white/15 hover:border-white/30 text-white inline-flex items-center justify-center gap-2 whitespace-nowrap transition-all duration-200 active:scale-[0.97]"
               >
-                <Users className="w-3.5 h-3.5 shrink-0" />
+                <Users className="w-4 h-4 shrink-0" />
                 <span>{t('ctaAddAccount')}</span>
               </button>
             )}

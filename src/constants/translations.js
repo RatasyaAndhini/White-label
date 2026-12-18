@@ -173,9 +173,9 @@ export const TRANSLATIONS = {
 
     // Parent Portal
     parentPortalBadge: 'PORTAL ORANG TUA',
-    childPortfolioTab: 'Portofolio Anak',
+    childPortfolioTab: 'Portofolio & Rapor',
     learningJournalTab: 'Learning Journal',
-    downloadPortfolioPdf: 'Unduh Portofolio (PDF)',
+    downloadPortfolioPdf: 'Cetak / Unduh PDF Rapor',
     observationNotesCard: 'Catatan Observasi',
     completedMissionsCard: 'Misi Selesai',
     learningEnvCard: 'Lingkungan Belajar',
@@ -361,9 +361,9 @@ export const TRANSLATIONS = {
 
     // Parent Portal
     parentPortalBadge: 'PARENT PORTAL',
-    childPortfolioTab: 'Child Portfolio',
+    childPortfolioTab: 'Portfolio & Report',
     learningJournalTab: 'Learning Journal',
-    downloadPortfolioPdf: 'Download Portfolio (PDF)',
+    downloadPortfolioPdf: 'Print / Download PDF Report',
     observationNotesCard: 'Observation notes',
     completedMissionsCard: 'Completed missions',
     learningEnvCard: 'Learning environment',

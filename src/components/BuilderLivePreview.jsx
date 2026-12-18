@@ -888,23 +888,7 @@ export default function BuilderLivePreview({
                             : undefined
                         }
                       >
-                        Child Portfolio
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setParentTab('journal')}
-                        className={`px-2.5 py-1 rounded-md text-[10px] font-semibold transition ${
-                          parentTab === 'journal'
-                            ? 'text-white shadow-xs'
-                            : 'text-slate-600'
-                        }`}
-                        style={
-                          parentTab === 'journal'
-                            ? { backgroundColor: themeColor }
-                            : undefined
-                        }
-                      >
-                        Learning Journal
+                        Portofolio &amp; Rapor
                       </button>
                       {isInfoCalendarEnabled(enabledFeatures) && (
                         <button
@@ -950,7 +934,7 @@ export default function BuilderLivePreview({
                                 Alya Putri Ramadhani
                               </span>
                               <span className="rounded-full bg-indigo-50 px-2 py-0.5 text-[9px] font-semibold text-indigo-700">
-                                Child Portfolio
+                                Portofolio &amp; Rapor
                               </span>
                             </div>
                             <p className="text-[10px] text-slate-500">
@@ -1078,6 +1062,22 @@ export default function BuilderLivePreview({
                             Orang tua dapat langsung menghubungi fasilitator sekolah.
                           </p>
                         </div>
+                      </div>
+
+                      {/* Rapor Resmi & Evaluasi Observasi (Terpadu dari Learning Journal) */}
+                      <div className="rounded-xl border border-slate-200 bg-white p-3.5 space-y-2">
+                        <div className="flex items-center justify-between">
+                          <span className="text-[11px] font-bold text-slate-900 flex items-center gap-1.5">
+                            <Award className="w-3.5 h-3.5 text-indigo-600" />
+                            Learning Journal Resmi (View-Only)
+                          </span>
+                          <span className="text-[9px] font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full">
+                            Dipublikasikan
+                          </span>
+                        </div>
+                        <p className="text-[10px] text-slate-600 leading-relaxed">
+                          Keterlibatan Aktif, Kreativitas, Digital Innovation, &amp; Problem Solving tercatat sangat baik selama sesi berlangsung.
+                        </p>
                       </div>
 
                       {/* Dokumentasi Google Drive */}

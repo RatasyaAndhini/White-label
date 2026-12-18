@@ -416,7 +416,7 @@ export default function ParentPortalPage({
               <button
                 type="button"
                 onClick={() => setActiveTab('portfolio')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition ${
+                className={`btn-tactile px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap ${
                   activeTab === 'portfolio'
                     ? 'text-white shadow-xs'
                     : 'text-slate-600 hover:text-slate-900'
@@ -428,22 +428,6 @@ export default function ParentPortalPage({
                 }
               >
                 {t('childPortfolioTab')}
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveTab('journal')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition ${
-                  activeTab === 'journal'
-                    ? 'text-white shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-                style={
-                  activeTab === 'journal'
-                    ? { backgroundColor: themeColor }
-                    : undefined
-                }
-              >
-                {t('learningJournalTab')}
               </button>
               {showInfoCalendarTab && (
                 <button
@@ -508,20 +492,6 @@ export default function ParentPortalPage({
               Hubungi Admin {project.school_name} untuk menghubungkan akun Anda dengan data siswa.
             </p>
           </div>
-        ) : activeTab === 'journal' ? (
-          <PortalLearningJournalTab
-            projectId={project.id}
-            schoolName={project.school_name}
-            logoUrl={project.logo_url}
-            themeColor={themeColor}
-            students={students}
-            observations={observations}
-            missions={curriculumMissions}
-            attendanceRecords={dailyRecords}
-            journals={journals}
-            selectedStudentId={activeStudent.id}
-            hideStudentSelector
-          />
         ) : (
           <div className="space-y-6">
             <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -551,19 +521,11 @@ export default function ParentPortalPage({
                 <button
                   type="button"
                   onClick={() => window.print()}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition"
+                  className="btn-tactile inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold text-white shadow-xs hover:opacity-95"
+                  style={{ backgroundColor: themeColor }}
                 >
                   <Download className="w-3.5 h-3.5" />
                   {t('downloadPortfolioPdf')}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('journal')}
-                  className="inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold text-white shadow-xs hover:opacity-95 transition"
-                  style={{ backgroundColor: themeColor }}
-                >
-                  <BookOpen className="w-3.5 h-3.5" />
-                  {t('learningJournalTab')}
                 </button>
               </div>
             </div>
@@ -606,111 +568,6 @@ export default function ParentPortalPage({
                 </p>
               </div>
             </div>
-
-            {/* Kartu Menonjol: Kehadiran & Rekap Semester (Absensi Harian) */}
-            {project.enabled_features?.daily_attendance !== false && (
-              <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs space-y-4">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-4">
-                  <div className="flex items-center gap-2.5">
-                    <div
-                      className="w-9 h-9 rounded-xl text-white flex items-center justify-center shrink-0"
-                      style={{ backgroundColor: themeColor }}
-                    >
-                      <CalendarCheck2 className="w-4 h-4" />
-                    </div>
-                    <div>
-                      <h3 className="text-sm font-bold text-slate-900">
-                        Kehadiran &amp; Rekap Semester
-                      </h3>
-                      <p className="text-xs text-slate-500">
-                        Pembaruan absensi harian langsung dari guru kelas
-                      </p>
-                    </div>
-                  </div>
-
-                  <span
-                    className={`inline-flex items-center rounded-full border px-3.5 py-1 text-xs font-bold shrink-0 ${todayStatusBadge.cls}`}
-                  >
-                    {todayStatusBadge.label}
-                  </span>
-                </div>
-
-                <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-                  {/* Info Materi Hari Ini */}
-                  <div className="lg:col-span-5 rounded-xl bg-slate-50 border border-slate-100 p-4 space-y-1.5">
-                    <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                      Materi Hari Ini ({todayStr})
-                    </p>
-                    <p className="text-sm font-semibold text-slate-900">
-                      {todaySession?.material_taught ||
-                        'Belum ada materi tercatat untuk hari ini.'}
-                    </p>
-                    {todayRecord?.note && (
-                      <p className="text-xs text-slate-600 pt-1">
-                        Catatan guru: {todayRecord.note}
-                      </p>
-                    )}
-                  </div>
-
-                  {/* Rekap Total 1 Semester */}
-                  <div className="lg:col-span-7 space-y-3">
-                    <div className="stagger-children grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-                      <div className="card-lift rounded-xl border border-emerald-200 bg-emerald-50/70 p-3 text-center">
-                        <p className="text-[11px] font-medium text-emerald-700">
-                          {t('statusHadir')}
-                        </p>
-                        <p className="text-lg font-bold text-emerald-900 mt-0.5">
-                          {semesterRecap.Hadir}x
-                        </p>
-                      </div>
-                      <div className="card-lift rounded-xl border border-sky-200 bg-sky-50/70 p-3 text-center">
-                        <p className="text-[11px] font-medium text-sky-700">
-                          {t('statusSakit')}
-                        </p>
-                        <p className="text-lg font-bold text-sky-900 mt-0.5">
-                          {semesterRecap.Sakit}x
-                        </p>
-                      </div>
-                      <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-3 text-center">
-                        <p className="text-[11px] font-medium text-amber-700">
-                          Izin
-                        </p>
-                        <p className="text-lg font-bold text-amber-900 mt-0.5">
-                          {semesterRecap.Izin}x
-                        </p>
-                      </div>
-                      <div className="rounded-xl border border-rose-200 bg-rose-50/70 p-3 text-center">
-                        <p className="text-[11px] font-medium text-rose-700">
-                          Alpha
-                        </p>
-                        <p className="text-lg font-bold text-rose-900 mt-0.5">
-                          {semesterRecap.Alpha}x
-                        </p>
-                      </div>
-                    </div>
-
-                    {absenceHistory.length > 0 && (
-                      <div className="rounded-xl border border-slate-200 p-3 space-y-1.5">
-                        <p className="text-[11px] font-bold text-slate-600">
-                          Riwayat Tanggal Ketidakhadiran:
-                        </p>
-                        <div className="flex flex-wrap gap-1.5">
-                          {absenceHistory.slice(0, 6).map((abs) => (
-                            <span
-                              key={abs.id}
-                              className="rounded-md bg-slate-100 px-2 py-0.5 text-[11px] text-slate-700"
-                            >
-                              {abs.attendance_date} ({abs.status})
-                              {abs.note ? ` — ${abs.note}` : ''}
-                            </span>
-                          ))}
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                </div>
-              </div>
-            )}
 
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
               <div className="lg:col-span-7 rounded-2xl border border-slate-200 bg-white p-6 space-y-4">
@@ -819,7 +676,7 @@ export default function ParentPortalPage({
               </div>
             </div>
 
-            {/* Diagram Lingkaran Persentase Kehadiran (Semester 1 & Semester 2) */}
+            {/* Diagram Lingkaran Persentase Kehadiran (Semester 1 & Semester 2 — Tampil 1 Kali) */}
             <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs">
               <SemesterAttendanceDonut
                 observations={childObservations}
@@ -829,6 +686,23 @@ export default function ParentPortalPage({
                 size={136}
               />
             </div>
+
+            {/* Rapor Resmi & Evaluasi Observasi (Terpadu dari Learning Journal, Mode View-Only) */}
+            <PortalLearningJournalTab
+              projectId={project.id}
+              schoolName={project.school_name}
+              logoUrl={project.logo_url}
+              themeColor={themeColor}
+              students={students}
+              observations={observations}
+              missions={curriculumMissions}
+              attendanceRecords={dailyRecords}
+              journals={journals}
+              selectedStudentId={activeStudent.id}
+              hideStudentSelector
+              hideHeaderActions
+              hideAttendanceSection
+            />
 
             <div className="rounded-2xl border border-slate-200 bg-white p-6 space-y-4">
               <div className="flex items-center justify-between border-b border-slate-100 pb-3">
