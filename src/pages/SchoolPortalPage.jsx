@@ -1,11 +1,17 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import {
+  Link,
+  useNavigate,
+  useParams,
+  useSearchParams,
+} from 'react-router-dom';
 import {
   AlertCircle,
   ArrowRight,
   BookOpen,
   Calendar,
   CalendarRange,
+  CheckCircle2,
   ClipboardCheck,
   FileSpreadsheet,
   Globe,
@@ -20,6 +26,7 @@ import {
 import { supabase, supabaseAuthCreator } from '../lib/supabase';
 import { isInfoCalendarEnabled } from '../constants/features';
 import { useLanguage } from '../context/LanguageContext';
+import { validateEmail } from '../utils/validation';
 import SchoolLogo from '../components/SchoolLogo';
 import PasswordInput from '../components/PasswordInput';
 import PortalDashboardTab from '../components/portal/PortalDashboardTab';
@@ -47,7 +54,10 @@ function readStoredSchoolSession(slug) {
 
 export default function SchoolPortalPage() {
   const { slug } = useParams();
+  const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const { lang, toggleLanguage, t } = useLanguage();
+  const isEn = lang === 'EN';
 
   // Sesi khusus sekolah di localStorage (nilai awal wajib null jika belum login di /s/:slug)
   const [schoolSession, setSchoolSession] = useState(() =>
@@ -70,11 +80,17 @@ export default function SchoolPortalPage() {
   const [loadingData, setLoadingData] = useState(false);
   const [error, setError] = useState('');
 
-  // Login form state
-  const [loginEmail, setLoginEmail] = useState('');
+  // Login & Parent Self-Activation form state
+  const isActivateParam = searchParams.get('activate') === '1';
+  const activateEmailParam = searchParams.get('email') || '';
+
+  const [activationMode, setActivationMode] = useState(isActivateParam);
+  const [loginEmail, setLoginEmail] = useState(activateEmailParam);
   const [loginPassword, setLoginPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [loginError, setLoginError] = useState('');
+  const [activationSuccess, setActivationSuccess] = useState('');
   const [loggingIn, setLoggingIn] = useState(false);
 
   const [selectedClass, setSelectedClass] = useState('ALL');
@@ -356,10 +372,19 @@ export default function SchoolPortalPage() {
   const handleSchoolLogin = async (e) => {
     e.preventDefault();
     setLoginError('');
+    setActivationSuccess('');
     const trimmedEmail = loginEmail.trim();
 
-    if (!trimmedEmail || !loginPassword) {
-      setLoginError('Email dan password wajib diisi.');
+    const emailCheck = validateEmail(trimmedEmail, isEn);
+    if (!emailCheck.valid) {
+      setLoginError(emailCheck.error);
+      return;
+    }
+
+    if (!loginPassword) {
+      setLoginError(
+        isEn ? 'Password is required.' : 'Password wajib diisi.'
+      );
       return;
     }
 
@@ -375,7 +400,20 @@ export default function SchoolPortalPage() {
       if (accErr || !accountRow) {
         setLoggingIn(false);
         setLoginError(
-          'Email atau password salah, atau akun tidak terdaftar di sekolah ini.'
+          isEn
+            ? 'Invalid email or password, or account not registered at this school.'
+            : 'Email atau password salah, atau akun tidak terdaftar di sekolah ini.'
+        );
+        return;
+      }
+
+      // Jika akun Orang Tua belum pernah diaktivasi (password masih kosong)
+      if (accountRow.role === 'PARENT' && (!accountRow.password || accountRow.password.length === 0)) {
+        setLoggingIn(false);
+        setLoginError(
+          isEn
+            ? 'Your parent account is not activated yet. Please click "Parent Account Activation" below to set your password.'
+            : 'Akun orang tua Anda belum diaktivasi. Silakan klik "Aktivasi Akun Orang Tua" di bawah untuk membuat kata sandi.'
         );
         return;
       }
@@ -396,7 +434,9 @@ export default function SchoolPortalPage() {
       if (!isPasswordValid) {
         setLoggingIn(false);
         setLoginError(
-          'Email atau password salah, atau akun tidak terdaftar di sekolah ini.'
+          isEn
+            ? 'Invalid email or password, or account not registered at this school.'
+            : 'Email atau password salah, atau akun tidak terdaftar di sekolah ini.'
         );
         return;
       }
@@ -419,7 +459,127 @@ export default function SchoolPortalPage() {
       setSchoolSession(sessionPayload);
       setLoginPassword('');
     } catch {
-      setLoginError('Terjadi kesalahan saat memverifikasi akun.');
+      setLoginError(
+        isEn
+          ? 'An error occurred while verifying your account.'
+          : 'Terjadi kesalahan saat memverifikasi akun.'
+      );
+    } finally {
+      setLoggingIn(false);
+    }
+  };
+
+  // Aktivasi Mandiri Orang Tua: verifikasi email terdaftar lalu atur kata sandi sendiri
+  const handleParentActivate = async (e) => {
+    e.preventDefault();
+    setLoginError('');
+    setActivationSuccess('');
+    const trimmedEmail = loginEmail.trim();
+
+    const emailCheck = validateEmail(trimmedEmail, isEn);
+    if (!emailCheck.valid) {
+      setLoginError(emailCheck.error);
+      return;
+    }
+
+    if (loginPassword.length < 6) {
+      setLoginError(
+        isEn
+          ? 'Password must be at least 6 characters.'
+          : 'Kata sandi minimal 6 karakter.'
+      );
+      return;
+    }
+
+    if (loginPassword !== confirmPassword) {
+      setLoginError(
+        isEn
+          ? 'Password confirmation does not match.'
+          : 'Konfirmasi kata sandi tidak cocok.'
+      );
+      return;
+    }
+
+    setLoggingIn(true);
+    try {
+      const { data: accountRow, error: accErr } = await supabase
+        .from('school_accounts')
+        .select('*')
+        .eq('project_id', project.id)
+        .ilike('email', trimmedEmail)
+        .eq('role', 'PARENT')
+        .maybeSingle();
+
+      if (accErr || !accountRow) {
+        setLoggingIn(false);
+        setLoginError(
+          isEn
+            ? 'Parent email not found in this school. Please contact your school Admin.'
+            : 'Email orang tua tidak ditemukan di sekolah ini. Hubungi Admin sekolah.'
+        );
+        return;
+      }
+
+      // Daftarkan ke Supabase Auth (jika belum ada) agar sinkron
+      let authUserId = accountRow.auth_user_id || null;
+      if (!authUserId) {
+        const { data: authData } = await supabaseAuthCreator.auth.signUp({
+          email: trimmedEmail,
+          password: loginPassword,
+          options: {
+            data: {
+              full_name: accountRow.full_name,
+              school_role: 'PARENT',
+              project_id: project.id,
+            },
+          },
+        });
+        authUserId = authData?.user?.id || null;
+      }
+
+      // Simpan password baru ke school_accounts
+      await supabase
+        .from('school_accounts')
+        .update({
+          password: loginPassword,
+          auth_user_id: authUserId,
+        })
+        .eq('id', accountRow.id);
+
+      // Pastikan relasi parent_student ter-update auth_user_id-nya agar sinkron penuh
+      if (authUserId) {
+        await supabase
+          .from('parent_student')
+          .update({ parent_auth_user_id: authUserId })
+          .eq('project_id', project.id)
+          .eq('parent_account_id', accountRow.id);
+      }
+
+      const sessionPayload = {
+        id: accountRow.id,
+        project_id: accountRow.project_id,
+        auth_user_id: authUserId,
+        full_name: accountRow.full_name,
+        email: accountRow.email,
+        role: accountRow.role,
+        assigned_class_id: accountRow.assigned_class_id,
+        assigned_class_name: accountRow.assigned_class_name,
+      };
+
+      localStorage.setItem(
+        `school_session_${slug}`,
+        JSON.stringify(sessionPayload)
+      );
+      setSchoolSession(sessionPayload);
+      setLoginPassword('');
+      setConfirmPassword('');
+      setActivationMode(false);
+    } catch {
+      setLoginError(
+        isEn
+          ? 'Failed to activate parent account.'
+          : 'Gagal mengaktivasi akun orang tua.'
+      );
     } finally {
       setLoggingIn(false);
     }
@@ -427,21 +587,26 @@ export default function SchoolPortalPage() {
 
   // Reset seluruh input form login setiap kali schoolSession berubah menjadi null
   useEffect(() => {
-    if (!schoolSession) {
+    if (!schoolSession && !isActivateParam) {
       setLoginEmail('');
       setLoginPassword('');
+      setConfirmPassword('');
       setShowPassword(false);
       setLoginError('');
     }
-  }, [schoolSession]);
+  }, [schoolSession, isActivateParam]);
 
   const handleSchoolLogout = () => {
     localStorage.removeItem(`school_session_${slug}`);
     setSchoolSession(null);
+    setActivationMode(false);
     setLoginEmail('');
     setLoginPassword('');
+    setConfirmPassword('');
     setShowPassword(false);
     setLoginError('');
+    setActivationSuccess('');
+    navigate(`/s/${slug}`, { replace: true });
   };
 
   const handleQuickLogStudent = (studentId) => {
@@ -499,7 +664,13 @@ export default function SchoolPortalPage() {
             {project.school_name}
           </h1>
           <p className="mt-1 text-sm text-slate-500">
-            Masuk sebagai Admin, Guru/Tutor, atau Orang Tua
+            {activationMode
+              ? isEn
+                ? 'Activate your Parent account and set your own password'
+                : 'Aktivasi akun Orang Tua dan atur kata sandi Anda sendiri'
+              : isEn
+                ? 'Sign in as Admin, Tutor, or Parent'
+                : 'Masuk sebagai Admin, Guru/Tutor, atau Orang Tua'}
           </p>
         </div>
 
@@ -512,8 +683,15 @@ export default function SchoolPortalPage() {
               </div>
             )}
 
+            {activationSuccess && (
+              <div className="mb-5 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs text-emerald-700 flex items-center gap-2">
+                <CheckCircle2 className="w-4 h-4 shrink-0" />
+                <span>{activationSuccess}</span>
+              </div>
+            )}
+
             <form
-              onSubmit={handleSchoolLogin}
+              onSubmit={activationMode ? handleParentActivate : handleSchoolLogin}
               autoComplete="off"
               className="space-y-4"
             >
@@ -538,7 +716,11 @@ export default function SchoolPortalPage() {
 
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                  Password
+                  {activationMode
+                    ? isEn
+                      ? 'Create New Password (min. 6 chars)'
+                      : 'Buat Kata Sandi Baru (min. 6 karakter)'
+                    : 'Password'}
                 </label>
                 <PasswordInput
                   name="school-login-password"
@@ -553,25 +735,70 @@ export default function SchoolPortalPage() {
                 />
               </div>
 
+              {activationMode && (
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                    {isEn ? 'Confirm Password' : 'Konfirmasi Kata Sandi'}
+                  </label>
+                  <PasswordInput
+                    name="school-activate-confirm"
+                    required
+                    autoComplete="new-password"
+                    visible={showPassword}
+                    onToggleVisible={() => setShowPassword((prev) => !prev)}
+                    leftIcon={Lock}
+                    value={confirmPassword}
+                    onChange={(e) => setConfirmPassword(e.target.value)}
+                    placeholder="••••••••"
+                  />
+                </div>
+              )}
+
               <button
                 type="submit"
                 disabled={loggingIn}
-                className="w-full mt-2 flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:opacity-95 disabled:opacity-60 transition"
+                className="btn-tactile w-full mt-2 flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:opacity-95 disabled:opacity-60"
                 style={{ backgroundColor: themeColor }}
               >
                 {loggingIn ? (
                   <>
                     <Loader2 className="w-4 h-4 animate-spin" />
-                    Memverifikasi...
+                    {isEn ? 'Verifying...' : 'Memverifikasi...'}
                   </>
                 ) : (
                   <>
-                    Masuk
+                    {activationMode
+                      ? isEn
+                        ? 'Activate & Sign In'
+                        : 'Aktivasi & Masuk'
+                      : isEn
+                        ? 'Sign In'
+                        : 'Masuk'}
                     <ArrowRight className="w-4 h-4" />
                   </>
                 )}
               </button>
             </form>
+
+            <div className="mt-5 pt-4 border-t border-slate-100 text-center">
+              <button
+                type="button"
+                onClick={() => {
+                  setLoginError('');
+                  setActivationSuccess('');
+                  setLoginPassword('');
+                  setConfirmPassword('');
+                  setActivationMode((prev) => !prev);
+                }}
+                className="text-xs font-semibold text-indigo-600 hover:underline"
+              >
+                {activationMode
+                  ? isEn
+                    ? 'Already have a password? Back to Sign In'
+                    : 'Sudah punya kata sandi? Kembali ke Masuk'
+                  : t('parentSelfActivateBtn')}
+              </button>
+            </div>
           </div>
           <p className="mt-6 text-center text-xs text-slate-400">
             Powered by Plego
@@ -876,7 +1103,7 @@ export default function SchoolPortalPage() {
             themeColor={themeColor}
             announcements={announcements}
             events={calendarEvents}
-            canEdit={normalizedRole === 'ADMIN'}
+            canEdit={normalizedRole === 'ADMIN' || normalizedRole === 'GURU'}
             authorName={schoolSession.full_name}
             onAnnouncementAdded={(item) =>
               setAnnouncements((prev) => [item, ...prev])
@@ -906,6 +1133,7 @@ export default function SchoolPortalPage() {
         {activeTab === 'accounts' && normalizedRole === 'ADMIN' && (
           <PortalManageAccountsTab
             projectId={project.id}
+            schoolSlug={slug}
             themeColor={themeColor}
             accounts={accounts}
             classes={classes}

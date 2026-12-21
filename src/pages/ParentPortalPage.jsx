@@ -95,16 +95,30 @@ export default function ParentPortalPage({
         return;
       }
 
-      // Cari relasi anak milik orang tua ini di parent_student
+      // Cari relasi anak milik orang tua ini di parent_student (berdasarkan account_id, auth_user_id, atau fallback email)
       let linkedStudentIds = [];
-      if (activeAccountId) {
+      let resolvedAccountId = activeAccountId;
+
+      if (!resolvedAccountId && embeddedSession?.email) {
+        const { data: accRow } = await supabase
+          .from('school_accounts')
+          .select('id')
+          .eq('project_id', projectData.id)
+          .ilike('email', embeddedSession.email.trim())
+          .maybeSingle();
+        if (accRow?.id) resolvedAccountId = accRow.id;
+      }
+
+      if (resolvedAccountId) {
         const { data: links } = await supabase
           .from('parent_student')
           .select('student_id')
           .eq('project_id', projectData.id)
-          .eq('parent_account_id', activeAccountId);
+          .eq('parent_account_id', resolvedAccountId);
         linkedStudentIds = (links || []).map((l) => l.student_id);
-      } else if (activeUserId) {
+      }
+
+      if (linkedStudentIds.length === 0 && activeUserId) {
         const { data: links } = await supabase
           .from('parent_student')
           .select('student_id')

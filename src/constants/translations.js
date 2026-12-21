@@ -170,6 +170,13 @@ export const TRANSLATIONS = {
     ctaCreateReport: 'Buat Rapor',
     ctaManageEvents: 'Atur Agenda',
     ctaAddAccount: 'Tambah Akun',
+    modeAttendance: 'Absensi',
+    modeObservation: 'Observasi',
+    modeOnTarget: 'Sesuai Target',
+    pendingActivation: 'Menunggu Aktivasi',
+    copyActivationLink: 'Salin Link Aktivasi',
+    activationLinkCopied: 'Link Aktivasi Tersalin!',
+    parentSelfActivateBtn: 'Aktivasi Akun Orang Tua (Buat Kata Sandi)',
 
     // Parent Portal
     parentPortalBadge: 'PORTAL ORANG TUA',
@@ -358,6 +365,13 @@ export const TRANSLATIONS = {
     ctaCreateReport: 'Create Report',
     ctaManageEvents: 'Manage Events',
     ctaAddAccount: 'Add Account',
+    modeAttendance: 'Attendance',
+    modeObservation: 'Observation',
+    modeOnTarget: 'On Target',
+    pendingActivation: 'Pending Activation',
+    copyActivationLink: 'Copy Activation Link',
+    activationLinkCopied: 'Activation Link Copied!',
+    parentSelfActivateBtn: 'Parent Account Activation (Set Password)',
 
     // Parent Portal
     parentPortalBadge: 'PARENT PORTAL',

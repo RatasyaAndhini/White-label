@@ -1,7 +1,11 @@
 import { useMemo, useState } from 'react';
 import {
   AlertCircle,
+  Check,
+  Copy,
+  Link2,
   Loader2,
+  Mail,
   Pencil,
   Plus,
   Search,
@@ -14,10 +18,12 @@ import {
 import { supabase, supabaseAuthCreator } from '../../lib/supabase';
 import { useLanguage } from '../../context/LanguageContext';
 import { formatTitleCaseInput, toTitleCase } from '../../utils/text';
+import { validateEmail } from '../../utils/validation';
 import PasswordInput from '../PasswordInput';
 
 export default function PortalManageAccountsTab({
   projectId,
+  schoolSlug,
   themeColor,
   accounts,
   classes,
@@ -25,10 +31,14 @@ export default function PortalManageAccountsTab({
   onAccountUpdated,
   onAccountDeleted,
 }) {
-  const { t } = useLanguage();
+  const { lang, t } = useLanguage();
+  const isEn = lang === 'EN';
 
   const [activeSubTab, setActiveSubTab] = useState('ADMIN');
   const [searchQuery, setSearchQuery] = useState('');
+  const [generatedActivationUrl, setGeneratedActivationUrl] = useState('');
+  const [generatedActivationEmail, setGeneratedActivationEmail] = useState('');
+  const [copiedId, setCopiedId] = useState('');
 
   // Modal Create / Edit
   const [showModal, setShowModal] = useState(false);
@@ -78,13 +88,38 @@ export default function PortalManageAccountsTab({
     setShowModal(true);
   };
 
+  const buildActivationUrl = (targetEmail) => {
+    const slugPart = schoolSlug || '';
+    return `${window.location.origin}/s/${slugPart}?activate=1&email=${encodeURIComponent(
+      String(targetEmail || '').trim()
+    )}`;
+  };
+
+  const handleCopyText = async (key, text) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedId(key);
+      setTimeout(() => setCopiedId(''), 2000);
+    } catch {
+      // ignore clipboard errors
+    }
+  };
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     setFormError('');
 
     const formattedName = toTitleCase(fullName);
-    if (!formattedName || !email.trim()) {
-      setFormError('Nama dan email wajib diisi.');
+    const cleanEmail = email.trim();
+
+    if (!formattedName) {
+      setFormError(isEn ? 'Full name is required.' : 'Nama lengkap wajib diisi.');
+      return;
+    }
+
+    const emailCheck = validateEmail(cleanEmail, isEn);
+    if (!emailCheck.valid) {
+      setFormError(emailCheck.error);
       return;
     }
 
@@ -98,7 +133,7 @@ export default function PortalManageAccountsTab({
       // UPDATE account in school_accounts
       const updatePayload = {
         full_name: formattedName,
-        email: email.trim(),
+        email: cleanEmail,
         role,
         assigned_class_id: role === 'ADMIN' ? null : assignedClassId || null,
         assigned_class_name: assignedClassName,
@@ -123,38 +158,47 @@ export default function PortalManageAccountsTab({
       return;
     }
 
-    // CREATE: Validasi password & daftarkan ke Supabase Auth menggunakan client sekunder
-    if (password.length < 6) {
+    // CREATE: Untuk ADMIN & TUTOR password wajib >= 6 karakter; untuk PARENT opsional (aktivasi mandiri)
+    const isParentInvite = role === 'PARENT' && !password;
+    if (!isParentInvite && password.length < 6) {
       setSubmitting(false);
-      setFormError('Password awal minimal 6 karakter.');
+      setFormError(
+        isEn
+          ? 'Initial password must be at least 6 characters.'
+          : 'Password awal minimal 6 karakter.'
+      );
       return;
     }
 
-    const { data: authData, error: authError } =
-      await supabaseAuthCreator.auth.signUp({
-        email: email.trim(),
-        password,
-        options: {
-          data: {
-            full_name: formattedName,
-            school_role: role,
-            project_id: projectId,
+    let authUserId = null;
+    if (!isParentInvite) {
+      const { data: authData, error: authError } =
+        await supabaseAuthCreator.auth.signUp({
+          email: cleanEmail,
+          password,
+          options: {
+            data: {
+              full_name: formattedName,
+              school_role: role,
+              project_id: projectId,
+            },
           },
-        },
-      });
+        });
 
-    if (authError && !authError.message.toLowerCase().includes('already')) {
-      setSubmitting(false);
-      setFormError(`Gagal mendaftarkan ke Supabase Auth: ${authError.message}`);
-      return;
+      if (authError && !authError.message.toLowerCase().includes('already')) {
+        setSubmitting(false);
+        setFormError(`Gagal mendaftarkan ke Supabase Auth: ${authError.message}`);
+        return;
+      }
+      authUserId = authData?.user?.id || null;
     }
 
     const insertPayload = {
       project_id: projectId,
-      auth_user_id: authData?.user?.id || null,
+      auth_user_id: authUserId,
       full_name: formattedName,
-      email: email.trim(),
-      password,
+      email: cleanEmail,
+      password: isParentInvite ? '' : password,
       role,
       assigned_class_id: role === 'ADMIN' ? null : assignedClassId || null,
       assigned_class_name: assignedClassName,
@@ -171,6 +215,12 @@ export default function PortalManageAccountsTab({
     if (insertError) {
       setFormError(insertError.message);
       return;
+    }
+
+    if (isParentInvite) {
+      const url = buildActivationUrl(cleanEmail);
+      setGeneratedActivationUrl(url);
+      setGeneratedActivationEmail(cleanEmail);
     }
 
     onAccountAdded(insertedAccount);
@@ -204,13 +254,55 @@ export default function PortalManageAccountsTab({
         <button
           type="button"
           onClick={openCreateModal}
-          className="inline-flex items-center gap-1.5 rounded-xl px-4 py-2.5 text-xs font-semibold text-white shadow-xs hover:opacity-95 shrink-0"
+          className="btn-tactile inline-flex items-center gap-1.5 rounded-xl px-4 py-2.5 text-xs font-semibold text-white shadow-xs hover:opacity-95 shrink-0"
           style={{ backgroundColor: themeColor }}
         >
           <Plus className="w-4 h-4" />
           {t('addAccountBtn')}
         </button>
       </div>
+
+      {/* Banner Tautan Aktivasi Orang Tua yang baru dibuat */}
+      {generatedActivationUrl && (
+        <div className="rounded-2xl border border-indigo-200 bg-indigo-50/70 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 animate-fadeInUp">
+          <div className="space-y-1 min-w-0">
+            <p className="text-xs font-bold text-indigo-900 flex items-center gap-1.5">
+              <Mail className="w-4 h-4 text-indigo-600 shrink-0" />
+              {isEn
+                ? `Activation link ready for ${generatedActivationEmail}`
+                : `Tautan aktivasi mandiri siap dikirim ke ${generatedActivationEmail}`}
+            </p>
+            <p className="text-[11px] text-indigo-700 truncate font-mono">
+              {generatedActivationUrl}
+            </p>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() =>
+                handleCopyText('banner-act', generatedActivationUrl)
+              }
+              className="btn-tactile inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-indigo-700"
+            >
+              {copiedId === 'banner-act' ? (
+                <Check className="w-3.5 h-3.5" />
+              ) : (
+                <Copy className="w-3.5 h-3.5" />
+              )}
+              {copiedId === 'banner-act'
+                ? t('activationLinkCopied')
+                : t('copyActivationLink')}
+            </button>
+            <button
+              type="button"
+              onClick={() => setGeneratedActivationUrl('')}
+              className="p-1.5 rounded-lg text-indigo-400 hover:bg-indigo-100"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Sub-Tabs & Search */}
       <div className="rounded-2xl border border-slate-200 bg-white p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -283,12 +375,38 @@ export default function PortalManageAccountsTab({
                     )}
                   </div>
                 </div>
-                <span className="rounded-full bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 shrink-0">
-                  {acc.role}
+                <span
+                  className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold shrink-0 ${
+                    acc.role === 'PARENT' && !acc.password
+                      ? 'bg-amber-50 border-amber-200 text-amber-700'
+                      : 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                  }`}
+                >
+                  {acc.role === 'PARENT' && !acc.password
+                    ? t('pendingActivation')
+                    : acc.role}
                 </span>
               </div>
 
               <div className="pt-3 border-t border-slate-100 flex items-center justify-end gap-2">
+                {acc.role === 'PARENT' && !acc.password && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handleCopyText(acc.id, buildActivationUrl(acc.email))
+                    }
+                    className="btn-tactile mr-auto inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-100"
+                  >
+                    {copiedId === acc.id ? (
+                      <Check className="w-3 h-3" />
+                    ) : (
+                      <Link2 className="w-3 h-3" />
+                    )}
+                    {copiedId === acc.id
+                      ? t('activationLinkCopied')
+                      : t('copyActivationLink')}
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => openEditModal(acc)}
@@ -377,14 +495,24 @@ export default function PortalManageAccountsTab({
             {!editingAccount && (
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  {t('passwordLabel')}
+                  {role === 'PARENT'
+                    ? isEn
+                      ? 'Initial Password (Optional — leave blank for self-activation)'
+                      : 'Password Awal (Opsional — kosongkan untuk aktivasi mandiri)'
+                    : t('passwordLabel')}
                 </label>
                 <PasswordInput
-                  required
-                  minLength={6}
+                  required={role !== 'PARENT'}
+                  minLength={role === 'PARENT' ? undefined : 6}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  placeholder="Minimal 6 karakter"
+                  placeholder={
+                    role === 'PARENT'
+                      ? isEn
+                        ? 'Leave blank to send activation link'
+                        : 'Kosongkan agar orang tua buat password sendiri'
+                      : 'Minimal 6 karakter'
+                  }
                 />
               </div>
             )}

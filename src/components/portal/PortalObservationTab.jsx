@@ -35,6 +35,7 @@ import {
 } from '../../utils/missions';
 import { formatTitleCaseInput, toTitleCase } from '../../utils/text';
 import { getSemesterStyle } from '../../utils/classColor';
+import { validateEmail } from '../../utils/validation';
 import AttendanceDonutChart from '../AttendanceDonutChart';
 import SemesterAttendanceDonut from '../SemesterAttendanceDonut';
 import PasswordInput from '../PasswordInput';
@@ -65,8 +66,9 @@ export default function PortalObservationTab({
     return st;
   };
 
-  const [filterMode, setFilterMode] = useState('ALL');
+  const [viewMode, setViewMode] = useState('ATTENDANCE');
   const [searchQuery, setSearchQuery] = useState('');
+  const [quickSavingId, setQuickSavingId] = useState(null);
 
   const [observeStudent, setObserveStudent] = useState(null);
   const [previewStudent, setPreviewStudent] = useState(null);
@@ -215,18 +217,48 @@ export default function PortalObservationTab({
 
   const filteredStudents = useMemo(() => {
     return classStudents.filter((student) => {
-      const todayObs = todayObservationByStudent[student.id];
-      const hasTodayNotes = Boolean(todayObs?.observation_notes?.trim());
-      const matchSearch = student.student_name
+      return student.student_name
         .toLowerCase()
         .includes(searchQuery.trim().toLowerCase());
-      const matchMode =
-        filterMode === 'ALL' ||
-        (filterMode === 'NEED' && !hasTodayNotes) ||
-        (filterMode === 'TRACK' && hasTodayNotes);
-      return matchSearch && matchMode;
     });
-  }, [classStudents, todayObservationByStudent, searchQuery, filterMode]);
+  }, [classStudents, searchQuery]);
+
+  const handleQuickAttendance = async (student, newStatus) => {
+    setQuickSavingId(`${student.id}-${newStatus}`);
+    const todayObs = todayObservationByStudent[student.id];
+    const studentMissions = getMissionsForStudent(missions, student, classes);
+    const defaultMission =
+      todayObs?.mission_name ||
+      (studentMissions.length > 0
+        ? formatMissionLabel(studentMissions[0])
+        : MISSION_OPTIONS[0]);
+
+    const payload = {
+      project_id: projectId,
+      student_id: student.id,
+      observation_date: todayStr,
+      attendance_status: newStatus,
+      mission_name: defaultMission,
+      observation_notes: todayObs?.observation_notes || '',
+      gdrive_photo_url: todayObs?.gdrive_photo_url || '',
+      is_published_to_parent: todayObs?.is_published_to_parent || false,
+      updated_at: new Date().toISOString(),
+    };
+
+    try {
+      if (todayObs?.id) {
+        await supabase
+          .from('student_observations')
+          .update(payload)
+          .eq('id', todayObs.id);
+      } else {
+        await supabase.from('student_observations').insert(payload);
+      }
+      await onObservationSaved?.();
+    } finally {
+      setQuickSavingId(null);
+    }
+  };
 
   const notesLoggedCount = classStudents.filter((s) =>
     Boolean(todayObservationByStudent[s.id]?.observation_notes?.trim())
@@ -319,13 +351,29 @@ export default function PortalObservationTab({
 
     const formattedChildName = toTitleCase(childName);
     const formattedParentName = toTitleCase(parentName);
-    if (!formattedChildName || !formattedParentName || !parentEmail.trim()) {
-      setAddChildError('Nama anak, nama orang tua, dan email orang tua wajib diisi.');
+    const cleanEmail = parentEmail.trim().toLowerCase();
+    if (!formattedChildName || !formattedParentName || !cleanEmail) {
+      setAddChildError(
+        isEn
+          ? 'Child name, parent name, and parent email are required.'
+          : 'Nama anak, nama orang tua, dan email orang tua wajib diisi.'
+      );
       return;
     }
 
-    if (parentPassword.length < 6) {
-      setAddChildError('Password awal orang tua minimal 6 karakter.');
+    const emailErr = validateEmail(cleanEmail, isEn);
+    if (emailErr) {
+      setAddChildError(emailErr);
+      return;
+    }
+
+    const trimmedPassword = parentPassword.trim();
+    if (trimmedPassword && trimmedPassword.length < 6) {
+      setAddChildError(
+        isEn
+          ? 'Parent password must be at least 6 characters if provided.'
+          : 'Password awal orang tua minimal 6 karakter jika diisi.'
+      );
       return;
     }
 
@@ -340,25 +388,27 @@ export default function PortalObservationTab({
     setAddingChild(true);
 
     try {
-      // 1. Daftarkan akun Parent ke Supabase Auth via client sekunder (tanpa logout Admin)
-      const { data: authData, error: authError } =
-        await supabaseAuthCreator.auth.signUp({
-          email: parentEmail.trim(),
-          password: parentPassword,
-          options: {
-            data: {
-              full_name: formattedParentName,
-              school_role: 'PARENT',
-              project_id: projectId,
+      // 1. Jika password diisi, daftarkan akun Parent ke Supabase Auth; jika kosong, orang tua aktivasi mandiri
+      let parentAuthUserId = null;
+      if (trimmedPassword) {
+        const { data: authData, error: authError } =
+          await supabaseAuthCreator.auth.signUp({
+            email: cleanEmail,
+            password: trimmedPassword,
+            options: {
+              data: {
+                full_name: formattedParentName,
+                school_role: 'PARENT',
+                project_id: projectId,
+              },
             },
-          },
-        });
+          });
 
-      if (authError && !authError.message.toLowerCase().includes('already')) {
-        throw new Error(`Gagal membuat akun orang tua di Supabase Auth: ${authError.message}`);
+        if (authError && !authError.message.toLowerCase().includes('already')) {
+          throw new Error(`Gagal membuat akun orang tua di Supabase Auth: ${authError.message}`);
+        }
+        parentAuthUserId = authData?.user?.id || null;
       }
-
-      const parentAuthUserId = authData?.user?.id || null;
 
       // 2. Simpan/ambil record Parent di school_accounts
       let parentAccount = null;
@@ -366,7 +416,7 @@ export default function PortalObservationTab({
         .from('school_accounts')
         .select('*')
         .eq('project_id', projectId)
-        .eq('email', parentEmail.trim())
+        .eq('email', cleanEmail)
         .maybeSingle();
 
       if (existingParent) {
@@ -378,8 +428,8 @@ export default function PortalObservationTab({
             project_id: projectId,
             auth_user_id: parentAuthUserId,
             full_name: formattedParentName,
-            email: parentEmail.trim(),
-            password: parentPassword,
+            email: cleanEmail,
+            password: trimmedPassword,
             role: 'PARENT',
             assigned_class_id: finalClassId,
             assigned_class_name: finalClassName,
@@ -485,30 +535,30 @@ export default function PortalObservationTab({
         </div>
       </div>
 
-      {/* Filter & Search Bar */}
+      {/* Mode Switcher & Search Bar */}
       <div className="rounded-2xl border border-slate-200 bg-white p-4 flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
           {[
-            { key: 'ALL', label: t('filterAll') },
-            { key: 'NEED', label: t('filterNeed') },
-            { key: 'TRACK', label: t('filterTrack') },
-          ].map((f) => (
+            { key: 'ATTENDANCE', label: t('modeAttendance') },
+            { key: 'OBSERVATION', label: t('modeObservation') },
+            { key: 'TARGET', label: t('modeOnTarget') },
+          ].map((m) => (
             <button
-              key={f.key}
+              key={m.key}
               type="button"
-              onClick={() => setFilterMode(f.key)}
-              className={`rounded-full px-3.5 py-1.5 text-xs font-semibold border transition ${
-                filterMode === f.key
-                  ? 'text-white border-transparent'
+              onClick={() => setViewMode(m.key)}
+              className={`btn-tactile rounded-full px-4 py-1.5 text-xs font-semibold border transition ${
+                viewMode === m.key
+                  ? 'text-white border-transparent shadow-xs'
                   : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
               }`}
               style={
-                filterMode === f.key
+                viewMode === m.key
                   ? { backgroundColor: themeColor }
                   : undefined
               }
             >
-              {f.label}
+              {m.label}
             </button>
           ))}
         </div>
@@ -531,7 +581,7 @@ export default function PortalObservationTab({
               setAddChildError('');
               setShowAddChild(true);
             }}
-            className="inline-flex items-center justify-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold text-white shadow-xs hover:opacity-95 transition shrink-0"
+            className="btn-tactile inline-flex items-center justify-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold text-white shadow-xs hover:opacity-95 transition shrink-0"
             style={{ backgroundColor: themeColor }}
           >
             <UserPlus className="w-3.5 h-3.5" />
@@ -540,16 +590,99 @@ export default function PortalObservationTab({
         </div>
       </div>
 
-      {/* Student Cards Grid */}
+      {/* Mode Content */}
       {filteredStudents.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-10 text-center text-sm text-slate-500">
-          Tidak ada siswa yang sesuai dengan filter.
+          {isEn
+            ? 'No students match your search.'
+            : 'Tidak ada siswa yang sesuai dengan pencarian.'}
         </div>
-      ) : (
+      ) : viewMode === 'ATTENDANCE' ? (
+        /* MODE 1: ABSENSI CEPAT (1-Click Check-in Hadir / Sakit / Izin / Alpha) */
+        <div className="rounded-2xl border border-slate-200 bg-white overflow-hidden shadow-xs">
+          <div className="px-5 py-3.5 border-b border-slate-100 bg-slate-50/70 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-sm font-bold text-slate-900">
+                {t('modeAttendance')} — {todayStr}
+              </h3>
+              <p className="text-xs text-slate-500">
+                {isEn
+                  ? 'Fast daily check-in per student. Click any status badge to save immediately.'
+                  : 'Check-in kehadiran cepat per siswa. Klik status kehadiran untuk menyimpan langsung.'}
+              </p>
+            </div>
+            <span className="text-xs font-semibold text-slate-500">
+              {filteredStudents.length} {isEn ? 'Students' : 'Siswa'}
+            </span>
+          </div>
+          <div className="divide-y divide-slate-100">
+            {filteredStudents.map((student) => {
+              const obs = todayObservationByStudent[student.id];
+              const currentStatus = obs?.attendance_status || '';
+              return (
+                <div
+                  key={student.id}
+                  className="px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-slate-50/60 transition-colors"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div
+                      className="w-9 h-9 rounded-full flex items-center justify-center text-white text-xs font-bold shrink-0"
+                      style={{ backgroundColor: themeColor }}
+                    >
+                      {student.student_name.charAt(0).toUpperCase()}
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-sm font-semibold text-slate-900 truncate">
+                        {student.student_name}
+                      </p>
+                      <p className="text-xs text-slate-500 truncate">
+                        {student.class_name}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {DAILY_ATTENDANCE_STATUSES.map((st) => {
+                      const active = currentStatus === st;
+                      const saving = quickSavingId === `${student.id}-${st}`;
+                      const colorMap = {
+                        Hadir: active
+                          ? 'bg-emerald-600 text-white border-emerald-600'
+                          : 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100',
+                        Sakit: active
+                          ? 'bg-sky-600 text-white border-sky-600'
+                          : 'bg-sky-50 text-sky-700 border-sky-200 hover:bg-sky-100',
+                        Izin: active
+                          ? 'bg-amber-500 text-white border-amber-500'
+                          : 'bg-amber-50 text-amber-700 border-amber-200 hover:bg-amber-100',
+                        Alpha: active
+                          ? 'bg-rose-600 text-white border-rose-600'
+                          : 'bg-rose-50 text-rose-700 border-rose-200 hover:bg-rose-100',
+                      };
+                      return (
+                        <button
+                          key={st}
+                          type="button"
+                          disabled={Boolean(quickSavingId)}
+                          onClick={() => handleQuickAttendance(student, st)}
+                          className={`btn-tactile px-3 py-1.5 rounded-lg text-xs font-semibold border transition-all inline-flex items-center gap-1 ${colorMap[st]}`}
+                        >
+                          {saving && <Loader2 className="w-3 h-3 animate-spin" />}
+                          {statusLabel(st)}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      ) : viewMode === 'OBSERVATION' ? (
+        /* MODE 2: OBSERVASI HARIAN (Formulir & Jurnal Observasi Harian) */
         <div className="stagger-children grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           {filteredStudents.map((student) => {
             const obs = todayObservationByStudent[student.id];
-            const latestObs = latestObservationByStudent[student.id];
             const hasNotes = Boolean(obs?.observation_notes?.trim());
             const hasGdrive = Boolean(obs?.gdrive_photo_url?.trim());
             const attStatus = obs?.attendance_status;
@@ -582,7 +715,7 @@ export default function PortalObservationTab({
                     {hasNotes ? (
                       <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 text-[10px] font-semibold text-emerald-700 shrink-0">
                         <CheckCircle2 className="w-3 h-3" />
-                        {t('onTrackBadge')}
+                        {isEn ? 'Notes Filled' : 'Catatan Terisi'}
                       </span>
                     ) : (
                       <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 border border-amber-200 px-2.5 py-0.5 text-[10px] font-semibold text-amber-700 shrink-0">
@@ -625,7 +758,104 @@ export default function PortalObservationTab({
                     style={{ backgroundColor: themeColor }}
                   >
                     <ClipboardCheck className="w-3.5 h-3.5" />
-                    {t('letsObserve')}
+                    {hasNotes
+                      ? isEn
+                        ? 'Edit Observation'
+                        : 'Edit Observasi'
+                      : t('letsObserve')}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleDeleteChild(student.id)}
+                    title="Delete child"
+                    className="inline-flex items-center justify-center rounded-xl border border-slate-200 bg-white p-2 text-rose-600 hover:bg-rose-50"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      ) : (
+        /* MODE 3: SESUAI TARGET (Ringkasan Pencapaian Target Misi + Edit + Preview Donut) */
+        <div className="stagger-children grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+          {filteredStudents.map((student) => {
+            const obs = todayObservationByStudent[student.id];
+            const latestObs = obs || latestObservationByStudent[student.id];
+            const hasObs = Boolean(latestObs?.observation_notes?.trim());
+            const attStatus = latestObs?.attendance_status;
+
+            return (
+              <div
+                key={student.id}
+                className="card-lift rounded-2xl border border-slate-200 bg-white p-5 shadow-xs flex flex-col justify-between space-y-4"
+              >
+                <div>
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <h3 className="text-base font-bold text-slate-900 truncate">
+                        {student.student_name}
+                      </h3>
+                      <p className="text-xs text-slate-500 mt-0.5">
+                        {student.class_name}
+                      </p>
+                    </div>
+                    <span
+                      className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[10px] font-semibold shrink-0 ${
+                        hasObs
+                          ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                          : 'bg-slate-100 border-slate-200 text-slate-600'
+                      }`}
+                    >
+                      <CheckCircle2 className="w-3 h-3" />
+                      {hasObs
+                        ? t('onTrackBadge')
+                        : isEn
+                          ? 'Not Evaluated'
+                          : 'Belum Dievaluasi'}
+                    </span>
+                  </div>
+
+                  {latestObs ? (
+                    <div className="mt-3 space-y-2">
+                      <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                        <span className="px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700 font-semibold border border-indigo-100">
+                          {latestObs.mission_name || 'Misi 1'}
+                        </span>
+                        {attStatus && (
+                          <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 font-medium">
+                            {statusLabel(attStatus)}
+                          </span>
+                        )}
+                        {latestObs.is_published_to_parent && (
+                          <span className="px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 font-semibold border border-emerald-100">
+                            {isEn ? 'Published' : 'Tampil di Ortu'}
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-xs text-slate-600 line-clamp-2 min-h-[32px]">
+                        {latestObs.observation_notes || t('noNotesYet')}
+                      </p>
+                    </div>
+                  ) : (
+                    <p className="mt-3 text-xs text-slate-400 italic min-h-[32px]">
+                      {isEn
+                        ? 'No mission target evaluation yet.'
+                        : 'Belum ada evaluasi target misi.'}
+                    </p>
+                  )}
+                </div>
+
+                <div className="pt-3 border-t border-slate-100 flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => openObserveModal(student)}
+                    className="btn-tactile flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold text-white hover:opacity-95"
+                    style={{ backgroundColor: themeColor }}
+                  >
+                    <ClipboardCheck className="w-3.5 h-3.5" />
+                    {isEn ? 'Edit Target' : 'Edit Target'}
                   </button>
                   <button
                     type="button"
@@ -635,14 +865,6 @@ export default function PortalObservationTab({
                   >
                     <Eye className="w-3.5 h-3.5" />
                     <span>{t('preview')}</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleDeleteChild(student.id)}
-                    title="Delete child"
-                    className="inline-flex items-center justify-center rounded-xl border border-slate-200 bg-white p-2 text-rose-600 hover:bg-rose-50"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
                   </button>
                 </div>
               </div>
@@ -1042,14 +1264,19 @@ export default function PortalObservationTab({
                 </div>
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    {t('parentPasswordLabel')}
+                    {t('parentPasswordLabel')}{' '}
+                    <span className="font-normal text-slate-400">
+                      ({isEn ? 'Optional' : 'Opsional'})
+                    </span>
                   </label>
                   <PasswordInput
-                    required
-                    minLength={6}
                     value={parentPassword}
                     onChange={(e) => setParentPassword(e.target.value)}
-                    placeholder="Min. 6 karakter"
+                    placeholder={
+                      isEn
+                        ? 'Leave blank for parent self-activation'
+                        : 'Kosongkan agar orang tua aktivasi mandiri'
+                    }
                   />
                 </div>
               </div>
