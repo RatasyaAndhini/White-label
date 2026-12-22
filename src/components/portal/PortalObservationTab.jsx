@@ -54,6 +54,7 @@ export default function PortalObservationTab({
   onAccountAdded,
   onStudentDeleted,
   onObservationSaved,
+  isPreview = false,
 }) {
   const { lang, t } = useLanguage();
   const isEn = lang === 'EN';
@@ -77,7 +78,7 @@ export default function PortalObservationTab({
   // Add child + mandatory Parent account form
   const [childName, setChildName] = useState('');
   const [selectedClassId, setSelectedClassId] = useState('');
-  const [fallbackClassName, setFallbackClassName] = useState('Explorer A');
+  const [fallbackClassName, setFallbackClassName] = useState('');
   const [parentName, setParentName] = useState('');
   const [parentEmail, setParentEmail] = useState('');
   const [parentPassword, setParentPassword] = useState('');
@@ -143,25 +144,20 @@ export default function PortalObservationTab({
 
   // Daftar opsi misi otomatis menyesuaikan kelas dari siswa yang sedang diobservasi (bersih tanpa teks semester)
   const missionOptionsForStudent = useMemo(() => {
-    if (!observeStudent) {
-      return MISSION_OPTIONS.map((m) => ({ value: m, display: m, semester: '' }));
-    }
+    if (!observeStudent) return [];
     const classMissions = getMissionsForStudent(missions, classes, observeStudent);
-    if (classMissions.length > 0) {
-      return classMissions.map((m) => {
-        const value = formatMissionLabel(m);
-        const sem = normalizeSemesterLabel(m.semester) || 'Semester 1';
-        const num = String(m.mission_number || '').trim();
-        const title = String(m.title || '').trim();
-        const cleanDisplay = num && title ? `${num} — ${title}` : value;
-        return {
-          value,
-          display: cleanDisplay,
-          semester: sem,
-        };
-      });
-    }
-    return MISSION_OPTIONS.map((m) => ({ value: m, display: m, semester: '' }));
+    return classMissions.map((m) => {
+      const value = formatMissionLabel(m);
+      const sem = normalizeSemesterLabel(m.semester) || 'Semester 1';
+      const num = String(m.mission_number || '').trim();
+      const title = String(m.title || '').trim();
+      const cleanDisplay = num && title ? `${num} — ${title}` : value;
+      return {
+        value,
+        display: cleanDisplay,
+        semester: sem,
+      };
+    });
   }, [observeStudent, classes, missions]);
 
   const selectedMissionSemester = useMemo(() => {
@@ -176,9 +172,7 @@ export default function PortalObservationTab({
     const latestObs = latestObservationByStudent[student.id];
     const classMissions = getMissionsForStudent(missions, classes, student);
     const defaultMission =
-      classMissions.length > 0
-        ? formatMissionLabel(classMissions[0])
-        : 'Misi 1';
+      classMissions.length > 0 ? formatMissionLabel(classMissions[0]) : '';
 
     const chosenMission =
       presetMissionLabel ||
@@ -226,12 +220,12 @@ export default function PortalObservationTab({
   const handleQuickAttendance = async (student, newStatus) => {
     setQuickSavingId(`${student.id}-${newStatus}`);
     const todayObs = todayObservationByStudent[student.id];
-    const studentMissions = getMissionsForStudent(missions, student, classes);
+    const studentMissions = getMissionsForStudent(missions, classes, student);
     const defaultMission =
       todayObs?.mission_name ||
       (studentMissions.length > 0
         ? formatMissionLabel(studentMissions[0])
-        : MISSION_OPTIONS[0]);
+        : '');
 
     const payload = {
       project_id: projectId,
@@ -246,15 +240,22 @@ export default function PortalObservationTab({
     };
 
     try {
-      if (todayObs?.id) {
+      if (isPreview) {
+        const localSaved = {
+          ...payload,
+          id: todayObs?.id || `local-obs-${Date.now()}`,
+        };
+        await onObservationSaved?.(localSaved);
+      } else if (todayObs?.id) {
         await supabase
           .from('student_observations')
           .update(payload)
           .eq('id', todayObs.id);
+        await onObservationSaved?.();
       } else {
         await supabase.from('student_observations').insert(payload);
+        await onObservationSaved?.();
       }
-      await onObservationSaved?.();
     } finally {
       setQuickSavingId(null);
     }
@@ -304,7 +305,7 @@ export default function PortalObservationTab({
     };
 
     let savedRecord = null;
-    if (existingToday && !String(existingToday.id).startsWith('local-')) {
+    if (!isPreview && existingToday && !String(existingToday.id).startsWith('local-')) {
       const { data, error } = await supabase
         .from('student_observations')
         .update(payload)
@@ -312,7 +313,7 @@ export default function PortalObservationTab({
         .select()
         .single();
       if (!error && data) savedRecord = data;
-    } else if (!String(observeStudent.id).startsWith('local-')) {
+    } else if (!isPreview && !String(observeStudent.id).startsWith('local-')) {
       const { data, error } = await supabase
         .from('student_observations')
         .insert(payload)
@@ -388,6 +389,33 @@ export default function PortalObservationTab({
     setAddingChild(true);
 
     try {
+      if (isPreview) {
+        const localStu = {
+          id: `local-stu-${Date.now()}`,
+          project_id: projectId,
+          class_id: finalClassId,
+          student_name: formattedChildName,
+          class_name: finalClassName,
+        };
+        onAccountAdded?.({
+          id: `local-acc-${Date.now()}`,
+          project_id: projectId,
+          full_name: formattedParentName,
+          email: cleanEmail,
+          password: trimmedPassword,
+          role: 'PARENT',
+          assigned_class_id: finalClassId,
+          assigned_class_name: finalClassName,
+        });
+        onStudentAdded(localStu);
+        setChildName('');
+        setParentName('');
+        setParentEmail('');
+        setParentPassword('');
+        setShowAddChild(false);
+        return;
+      }
+
       // 1. Jika password diisi, daftarkan akun Parent ke Supabase Auth; jika kosong, orang tua aktivasi mandiri
       let parentAuthUserId = null;
       if (trimmedPassword) {
@@ -478,7 +506,7 @@ export default function PortalObservationTab({
   };
 
   const handleDeleteChild = async (studentId) => {
-    if (!String(studentId).startsWith('local-')) {
+    if (!isPreview && !String(studentId).startsWith('local-')) {
       await supabase.from('students').delete().eq('id', studentId);
     }
     onStudentDeleted(studentId);

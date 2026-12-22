@@ -61,6 +61,7 @@ export default function PortalInfoCalendarTab({
   onEventAdded,
   onEventUpdated,
   onEventDeleted,
+  isPreview = false,
 }) {
   const { lang } = useLanguage();
   const isEn = lang === 'EN';
@@ -148,6 +149,30 @@ export default function PortalInfoCalendarTab({
 
     setSubmittingAnn(true);
     try {
+      if (isPreview) {
+        if (editingAnn) {
+          onAnnouncementUpdated?.({
+            ...editingAnn,
+            title: annTitle.trim(),
+            category: annCategory,
+            content: annContent.trim(),
+            is_pinned: annPinned,
+          });
+        } else {
+          onAnnouncementAdded?.({
+            id: `local-ann-${Date.now()}`,
+            project_id: projectId,
+            title: annTitle.trim(),
+            category: annCategory,
+            content: annContent.trim(),
+            is_pinned: annPinned,
+            author_name: authorName,
+            published_at: new Date().toISOString(),
+          });
+        }
+        setShowAnnModal(false);
+        return;
+      }
       if (editingAnn) {
         const { data, error } = await supabase
           .from('school_announcements')
@@ -187,6 +212,10 @@ export default function PortalInfoCalendarTab({
   };
 
   const handleTogglePin = async (item) => {
+    if (isPreview) {
+      onAnnouncementUpdated?.({ ...item, is_pinned: !item.is_pinned });
+      return;
+    }
     const { data, error } = await supabase
       .from('school_announcements')
       .update({ is_pinned: !item.is_pinned })
@@ -199,6 +228,10 @@ export default function PortalInfoCalendarTab({
   };
 
   const handleDeleteAnn = async (id) => {
+    if (isPreview) {
+      onAnnouncementDeleted?.(id);
+      return;
+    }
     const { error } = await supabase
       .from('school_announcements')
       .delete()
@@ -250,6 +283,16 @@ export default function PortalInfoCalendarTab({
         description: evDesc.trim(),
       };
 
+      if (isPreview) {
+        if (editingEvent) {
+          onEventUpdated?.({ ...editingEvent, ...payload });
+        } else {
+          onEventAdded?.({ ...payload, id: `local-ev-${Date.now()}` });
+        }
+        setShowEventModal(false);
+        return;
+      }
+
       if (editingEvent) {
         const { data, error } = await supabase
           .from('academic_calendar_events')
@@ -277,6 +320,10 @@ export default function PortalInfoCalendarTab({
   };
 
   const handleDeleteEvent = async (id) => {
+    if (isPreview) {
+      onEventDeleted?.(id);
+      return;
+    }
     const { error } = await supabase
       .from('academic_calendar_events')
       .delete()

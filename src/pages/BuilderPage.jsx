@@ -20,7 +20,6 @@ import {
   FEATURE_MODULES,
   THEME_PRESETS,
 } from '../constants/features';
-import { seedInitialProjectData } from '../utils/seedDummyData';
 import { generateSlug } from '../utils/slug';
 import { formatTitleCaseInput, toTitleCase } from '../utils/text';
 import FeatureIcon from '../components/FeatureIcon';
@@ -305,10 +304,7 @@ export default function BuilderPage() {
           throw insertError;
         }
 
-        await Promise.all([
-          seedInitialProjectData(created.id),
-          handleCreateAdminAccount(created.id, formattedSchoolName),
-        ]);
+        await handleCreateAdminAccount(created.id, formattedSchoolName);
         navigate(`/s/${created.slug}`);
       }
     } catch (err) {
@@ -387,7 +383,7 @@ export default function BuilderPage() {
       </header>
 
       {/* Split-Pane Dual Independent Scroll Content */}
-      <main className="flex-1 min-h-0 max-w-[1440px] w-full mx-auto px-4 sm:px-6 py-5 flex flex-col lg:overflow-hidden">
+      <main className="flex-1 min-h-0 max-w-[1600px] w-full mx-auto px-4 sm:px-6 py-5 flex flex-col lg:overflow-hidden">
         {error && (
           <div className="mb-4 shrink-0 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700 flex items-center gap-2.5">
             <AlertCircle className="w-4 h-4 shrink-0" />
@@ -395,9 +391,9 @@ export default function BuilderPage() {
           </div>
         )}
 
-        <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 gap-6 lg:overflow-hidden">
+        <div className="flex-1 min-h-0 flex flex-col lg:flex-row gap-6 lg:overflow-hidden">
           {/* Panel Kiri — Form Konfigurasi Sekolah (Scroll Independen) */}
-          <div className="lg:col-span-5 lg:h-full lg:overflow-y-auto lg:pr-2 space-y-6 pb-6">
+          <div className="w-full lg:w-[38%] xl:w-[36%] lg:max-w-[440px] shrink-0 lg:h-full lg:overflow-y-auto lg:pr-2 space-y-6 pb-6">
             {/* Section 1: Identitas Sekolah */}
             <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs space-y-5">
               <div className="flex items-center gap-2 border-b border-slate-100 pb-3">
@@ -673,7 +669,7 @@ export default function BuilderPage() {
           </div>
 
           {/* Panel Kanan — Live Visual Preview (Scroll Independen) */}
-          <div className="lg:col-span-7 lg:h-full flex flex-col min-h-[540px] lg:min-h-0 lg:overflow-hidden">
+          <div className="flex-1 min-w-0 lg:h-full flex flex-col min-h-[540px] lg:min-h-0 lg:overflow-hidden">
             <BuilderLivePreview
               schoolName={schoolName}
               slug={slug}

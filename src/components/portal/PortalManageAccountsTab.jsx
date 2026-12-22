@@ -30,6 +30,7 @@ export default function PortalManageAccountsTab({
   onAccountAdded,
   onAccountUpdated,
   onAccountDeleted,
+  isPreview = false,
 }) {
   const { lang, t } = useLanguage();
   const isEn = lang === 'EN';
@@ -128,6 +129,35 @@ export default function PortalManageAccountsTab({
       role === 'ADMIN' ? '' : selectedCls?.class_name || '';
 
     setSubmitting(true);
+
+    if (isPreview) {
+      setSubmitting(false);
+      if (editingAccount) {
+        onAccountUpdated({
+          ...editingAccount,
+          full_name: formattedName,
+          email: cleanEmail,
+          role,
+          assigned_class_id: role === 'ADMIN' ? null : assignedClassId || null,
+          assigned_class_name: assignedClassName,
+        });
+      } else {
+        onAccountAdded({
+          id: `local-acc-${Date.now()}`,
+          project_id: projectId,
+          full_name: formattedName,
+          email: cleanEmail,
+          password: password || '',
+          role,
+          assigned_class_id: role === 'ADMIN' ? null : assignedClassId || null,
+          assigned_class_name: assignedClassName,
+          created_at: new Date().toISOString(),
+        });
+        setActiveSubTab(role);
+      }
+      setShowModal(false);
+      return;
+    }
 
     if (editingAccount) {
       // UPDATE account in school_accounts
@@ -229,6 +259,10 @@ export default function PortalManageAccountsTab({
   };
 
   const handleDelete = async (accountId) => {
+    if (isPreview) {
+      onAccountDeleted(accountId);
+      return;
+    }
     const { error } = await supabase
       .from('school_accounts')
       .delete()

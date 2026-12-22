@@ -39,6 +39,8 @@ export default function ParentPortalPage({
   embeddedProject = null,
   embeddedSession = null,
   onEmbeddedLogout,
+  isPreview = false,
+  previewData = null,
 }) {
   const { slug, projectId } = useParams();
   const navigate = useNavigate();
@@ -64,6 +66,23 @@ export default function ParentPortalPage({
   const [messageSent, setMessageSent] = useState(false);
 
   useEffect(() => {
+    if (isPreview && previewData) {
+      setProject(embeddedProject);
+      setStudents(previewData.students || []);
+      setObservations(previewData.observations || []);
+      setJournals(previewData.journals || []);
+      setDailySessions(previewData.dailySessions || []);
+      setDailyRecords(previewData.dailyRecords || []);
+      setAnnouncements(previewData.announcements || []);
+      setCalendarEvents(previewData.calendarEvents || []);
+      setCurriculumMissions(previewData.missions || []);
+      if ((previewData.students || []).length > 0) {
+        setSelectedStudentId(previewData.students[0].id);
+      }
+      setLoading(false);
+      return;
+    }
+
     const activeUserId = embeddedSession?.auth_user_id || user?.id;
     const activeAccountId = embeddedSession?.id;
     if (!embeddedSession && (authLoading || !user)) return;
@@ -208,7 +227,7 @@ export default function ParentPortalPage({
     return () => {
       mounted = false;
     };
-  }, [slug, projectId, user, authLoading, embeddedProject, embeddedSession]);
+  }, [slug, projectId, user, authLoading, embeddedProject, embeddedSession, isPreview, previewData]);
 
   const activeStudent = useMemo(
     () => students.find((s) => s.id === selectedStudentId) || students[0] || null,
@@ -249,6 +268,7 @@ export default function ParentPortalPage({
   }
 
   const handleLogout = async () => {
+    if (isPreview) return;
     if (onEmbeddedLogout) {
       await onEmbeddedLogout();
       return;
@@ -467,7 +487,9 @@ export default function ParentPortalPage({
             <button
               type="button"
               onClick={toggleLanguage}
-              className="hidden sm:inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-50"
+              className={`hidden sm:inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-50 ${
+                isPreview ? 'pointer-events-none select-none' : ''
+              }`}
             >
               <Globe className="w-3.5 h-3.5 text-indigo-600" />
               {lang}
@@ -476,7 +498,9 @@ export default function ParentPortalPage({
             <button
               type="button"
               onClick={handleLogout}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-100 transition shrink-0"
+              className={`inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-100 transition shrink-0 ${
+                isPreview ? 'pointer-events-none select-none' : ''
+              }`}
             >
               <LogOut className="w-3.5 h-3.5" />
               <span className="hidden sm:inline">{t('logout')}</span>
@@ -486,7 +510,11 @@ export default function ParentPortalPage({
       </header>
 
       {/* Main Content */}
-      <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-7">
+      <main
+        className={`flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-7 ${
+          isPreview ? 'pointer-events-none select-none' : ''
+        }`}
+      >
         <div key={activeTab} className="animate-fadeInUp">
         {activeTab === 'info_calendar' && showInfoCalendarTab ? (
           <PortalInfoCalendarTab

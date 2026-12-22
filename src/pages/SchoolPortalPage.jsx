@@ -210,47 +210,6 @@ export default function SchoolPortalPage() {
         .order('plan_date', { ascending: true }),
     ]);
 
-    let finalMissions = missionsData || [];
-    if (finalMissions.length === 0) {
-      const defaultMissions = [
-        {
-          project_id: project.id,
-          mission_number: 'Misi 1',
-          semester: 'Ganjil',
-          title: 'Exploring Shapes, Balance & Simple Towers',
-          description:
-            'Siswa mengenal prinsip keseimbangan dan struktur dasar melalui eksperimen menara balok STEM secara kolaboratif.',
-          canva_url: '',
-          drive_video_url: '',
-        },
-        {
-          project_id: project.id,
-          mission_number: 'Misi 2',
-          semester: 'Genap',
-          title: 'Push, Pull & Motion Ramp Discovery',
-          description:
-            'Mengamati pengaruh kemiringan lintasan terhadap kecepatan gerak benda dan mencatat hasil pengamatan.',
-          canva_url: '',
-          drive_video_url: '',
-        },
-        {
-          project_id: project.id,
-          mission_number: 'Misi 3',
-          semester: 'Ganjil',
-          title: 'Simple Machines: Levers & Gear Ratios',
-          description:
-            'Membangun mekanisme pengungkit dan roda gigi sederhana untuk menyelesaikan tantangan angkat beban.',
-          canva_url: '',
-          drive_video_url: '',
-        },
-      ];
-      const { data: seededMissions } = await supabase
-        .from('curriculum_missions')
-        .insert(defaultMissions)
-        .select();
-      finalMissions = seededMissions || defaultMissions.map((m, i) => ({ ...m, id: `local-m-${i}` }));
-    }
-
     setClasses(classesData || []);
     setAccounts(accountsData || []);
     setStudents(studentsData || []);
@@ -259,7 +218,7 @@ export default function SchoolPortalPage() {
     setAttendanceRecords(recData || []);
     setAnnouncements(annData || []);
     setCalendarEvents(calData || []);
-    setCurriculumMissions(finalMissions);
+    setCurriculumMissions(missionsData || []);
     setLessonPlans(plansData || []);
     setLoadingData(false);
   }, [project, schoolSession, normalizedRole]);
@@ -779,26 +738,6 @@ export default function SchoolPortalPage() {
                 )}
               </button>
             </form>
-
-            <div className="mt-5 pt-4 border-t border-slate-100 text-center">
-              <button
-                type="button"
-                onClick={() => {
-                  setLoginError('');
-                  setActivationSuccess('');
-                  setLoginPassword('');
-                  setConfirmPassword('');
-                  setActivationMode((prev) => !prev);
-                }}
-                className="text-xs font-semibold text-indigo-600 hover:underline"
-              >
-                {activationMode
-                  ? isEn
-                    ? 'Already have a password? Back to Sign In'
-                    : 'Sudah punya kata sandi? Kembali ke Masuk'
-                  : t('parentSelfActivateBtn')}
-              </button>
-            </div>
           </div>
           <p className="mt-6 text-center text-xs text-slate-400">
             Powered by Plego

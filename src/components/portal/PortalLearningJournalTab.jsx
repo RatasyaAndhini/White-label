@@ -71,6 +71,7 @@ export default function PortalLearningJournalTab({
   hideStudentSelector = false,
   hideHeaderActions = false,
   hideAttendanceSection = false,
+  isPreview = false,
 }) {
   const { t } = useLanguage();
   const [internalStudentId, setInternalStudentId] = useState(
@@ -225,22 +226,32 @@ export default function PortalLearningJournalTab({
       additional_notes: editNotes.trim(),
     };
 
-    const { data, error } = await supabase
-      .from('learning_journals')
-      .upsert(payload, { onConflict: 'project_id,student_id' })
-      .select()
-      .single();
+    let savedRecord = null;
+    if (isPreview) {
+      savedRecord = {
+        ...payload,
+        id: savedJournal?.id || `local-journal-${student.id}`,
+        updated_at: new Date().toISOString(),
+      };
+      setSaving(false);
+    } else {
+      const { data, error } = await supabase
+        .from('learning_journals')
+        .upsert(payload, { onConflict: 'project_id,student_id' })
+        .select()
+        .single();
 
-    setSaving(false);
+      setSaving(false);
 
-    const savedRecord =
-      !error && data
-        ? data
-        : {
-            ...payload,
-            id: savedJournal?.id || `local-journal-${student.id}`,
-            updated_at: new Date().toISOString(),
-          };
+      savedRecord =
+        !error && data
+          ? data
+          : {
+              ...payload,
+              id: savedJournal?.id || `local-journal-${student.id}`,
+              updated_at: new Date().toISOString(),
+            };
+    }
 
     if (overrideStorageKey) {
       if (useManualAtt) {

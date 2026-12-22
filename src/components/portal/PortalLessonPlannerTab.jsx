@@ -57,6 +57,7 @@ export default function PortalLessonPlannerTab({
   onPlansAdded,
   onPlanUpdated,
   onPlanDeleted,
+  isPreview = false,
 }) {
   const { lang, t } = useLanguage();
   const isEn = lang === 'EN';
@@ -302,6 +303,21 @@ export default function PortalLessonPlannerTab({
     }
 
     setBatchSaving(true);
+    if (isPreview) {
+      const localItems = payloads.map((p, i) => ({
+        ...p,
+        id: `local-plan-${Date.now()}-${i}`,
+      }));
+      setBatchSaving(false);
+      if (onPlansAdded) {
+        onPlansAdded(localItems);
+      } else if (onPlanAdded) {
+        localItems.forEach((item) => onPlanAdded(item));
+      }
+      setShowBatchModal(false);
+      return;
+    }
+
     const { data, error } = await supabase
       .from('lesson_plans')
       .insert(payloads)
@@ -524,6 +540,25 @@ export default function PortalLessonPlannerTab({
       notes: newNotes.trim(),
     };
 
+    if (isPreview) {
+      setSaving(false);
+      if (editingPlanId) {
+        onPlanUpdated?.({ ...payload, id: editingPlanId });
+      } else {
+        onPlanAdded?.({
+          ...payload,
+          id: `local-plan-${Date.now()}`,
+          created_by_id: authorId || null,
+          created_by_name: authorName || '',
+        });
+      }
+      setEditingPlanId(null);
+      setNewTitle('');
+      setNewNotes('');
+      setShowAddModal(false);
+      return;
+    }
+
     if (editingPlanId) {
       const { data, error } = await supabase
         .from('lesson_plans')
@@ -566,6 +601,10 @@ export default function PortalLessonPlannerTab({
 
   const handleDeleteEvent = async (e, eventId) => {
     e.stopPropagation();
+    if (isPreview) {
+      onPlanDeleted?.(eventId);
+      return;
+    }
     const { error } = await supabase
       .from('lesson_plans')
       .delete()

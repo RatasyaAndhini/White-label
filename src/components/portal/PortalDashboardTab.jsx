@@ -146,8 +146,16 @@ export default function PortalDashboardTab({
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 w-full lg:w-auto lg:min-w-[460px] shrink-0">
             <button
               type="button"
-              onClick={() => onNavigateTab('planner')}
+              onClick={() => onNavigateTab('curriculum')}
               className="w-full h-10 px-4 rounded-xl text-[13px] font-medium bg-white text-slate-900 shadow-sm hover:bg-slate-50 inline-flex items-center justify-center gap-2 whitespace-nowrap transition-all duration-200 active:scale-[0.97]"
+            >
+              <BookOpen className="w-4 h-4 shrink-0" />
+              <span>{t('ctaManageMissions')}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigateTab('planner')}
+              className="w-full h-10 px-4 rounded-xl text-[13px] font-medium bg-white/10 hover:bg-white/20 backdrop-blur-md border border-white/15 hover:border-white/30 text-white inline-flex items-center justify-center gap-2 whitespace-nowrap transition-all duration-200 active:scale-[0.97]"
             >
               <Calendar className="w-4 h-4 shrink-0" />
               <span>{t('ctaPlanLessons')}</span>
@@ -162,14 +170,6 @@ export default function PortalDashboardTab({
             </button>
             <button
               type="button"
-              onClick={() => onNavigateTab('curriculum')}
-              className="w-full h-10 px-4 rounded-xl text-[13px] font-medium bg-white/10 hover:bg-white/20 backdrop-blur-md border border-white/15 hover:border-white/30 text-white inline-flex items-center justify-center gap-2 whitespace-nowrap transition-all duration-200 active:scale-[0.97]"
-            >
-              <BookOpen className="w-4 h-4 shrink-0" />
-              <span>{t('ctaManageMissions')}</span>
-            </button>
-            <button
-              type="button"
               onClick={() => onNavigateTab('journal')}
               className="w-full h-10 px-4 rounded-xl text-[13px] font-medium bg-white/10 hover:bg-white/20 backdrop-blur-md border border-white/15 hover:border-white/30 text-white inline-flex items-center justify-center gap-2 whitespace-nowrap transition-all duration-200 active:scale-[0.97]"
             >
@@ -179,9 +179,7 @@ export default function PortalDashboardTab({
             <button
               type="button"
               onClick={() => onNavigateTab('info_calendar')}
-              className={`w-full h-10 px-4 rounded-xl text-[13px] font-medium bg-white/10 hover:bg-white/20 backdrop-blur-md border border-white/15 hover:border-white/30 text-white inline-flex items-center justify-center gap-2 whitespace-nowrap transition-all duration-200 active:scale-[0.97] ${
-                role !== 'ADMIN' ? 'sm:col-span-2' : ''
-              }`}
+              className="w-full h-10 px-4 rounded-xl text-[13px] font-medium bg-white/10 hover:bg-white/20 backdrop-blur-md border border-white/15 hover:border-white/30 text-white inline-flex items-center justify-center gap-2 whitespace-nowrap transition-all duration-200 active:scale-[0.97]"
             >
               <CalendarRange className="w-4 h-4 shrink-0" />
               <span>{t('ctaManageEvents')}</span>
@@ -316,7 +314,18 @@ export default function PortalDashboardTab({
             </span>
           </div>
 
-          {needsObservationList.length === 0 ? (
+          {visibleStudents.length === 0 ? (
+            <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50/70 p-6 text-center space-y-1.5">
+              <p className="text-xs font-semibold text-slate-600">
+                {isEn ? 'No students yet' : 'Belum ada siswa'}
+              </p>
+              <p className="text-[11px] text-slate-400">
+                {isEn
+                  ? 'Add students in the Attendance & Observation tab to start tracking.'
+                  : 'Tambahkan siswa melalui tab Absensi & Observasi untuk mulai mencatat.'}
+              </p>
+            </div>
+          ) : needsObservationList.length === 0 ? (
             <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-6 text-center text-xs font-medium text-emerald-800">
               {t('allObserved')}
             </div>

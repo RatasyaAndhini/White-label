@@ -153,6 +153,7 @@ export default function PortalCurriculumTab({
   onClassDeleted,
   onMissionAdded,
   onMissionUpdated,
+  isPreview = false,
 }) {
   const { t } = useLanguage();
 
@@ -281,6 +282,18 @@ export default function PortalCurriculumTab({
       description: classDesc.trim(),
     };
 
+    if (isPreview) {
+      setAddingClass(false);
+      onClassAdded({
+        ...payload,
+        id: `local-cls-${Date.now()}`,
+        created_at: new Date().toISOString(),
+      });
+      setClassName('');
+      setClassDesc('');
+      return;
+    }
+
     const { data, error } = await supabase
       .from('classes')
       .insert(payload)
@@ -309,7 +322,7 @@ export default function PortalCurriculumTab({
 
   const handleDeleteClass = async (e, cls) => {
     e.stopPropagation();
-    if (!String(cls.id).startsWith('local-')) {
+    if (!isPreview && !String(cls.id).startsWith('local-')) {
       await supabase.from('classes').delete().eq('id', cls.id);
     }
     if (selectedClass === cls.class_name) {
@@ -353,6 +366,23 @@ export default function PortalCurriculumTab({
       canva_url: newCanvaUrl.trim(),
       drive_video_url: newDriveVideoUrl.trim(),
     };
+
+    if (isPreview) {
+      setAddingMission(false);
+      onMissionAdded?.({
+        ...payload,
+        class_id: newClassId || null,
+        id: `local-mis-${Date.now()}`,
+        created_at: new Date().toISOString(),
+      });
+      setNewMissionName('');
+      setNewTitle('');
+      setNewSummary('');
+      setNewCanvaUrl('');
+      setNewDriveVideoUrl('');
+      setShowAddModal(false);
+      return;
+    }
 
     const { data, error } = await supabase
       .from('curriculum_missions')
@@ -429,7 +459,7 @@ export default function PortalCurriculumTab({
     };
 
     let updatedRecord = null;
-    if (!String(selectedMission.id).startsWith('local-')) {
+    if (!isPreview && !String(selectedMission.id).startsWith('local-')) {
       const { data, error } = await supabase
         .from('curriculum_missions')
         .update(updatePayload)
