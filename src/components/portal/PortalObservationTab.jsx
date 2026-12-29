@@ -36,6 +36,7 @@ import {
 import { formatTitleCaseInput, toTitleCase } from '../../utils/text';
 import { getSemesterStyle } from '../../utils/classColor';
 import { validateEmail } from '../../utils/validation';
+import { normalizeAttendanceStatus } from '../../utils/attendance';
 import AttendanceDonutChart from '../AttendanceDonutChart';
 import SemesterAttendanceDonut from '../SemesterAttendanceDonut';
 import PasswordInput from '../PasswordInput';
@@ -70,6 +71,7 @@ export default function PortalObservationTab({
   const [viewMode, setViewMode] = useState('ATTENDANCE');
   const [searchQuery, setSearchQuery] = useState('');
   const [quickSavingId, setQuickSavingId] = useState(null);
+  const [quickError, setQuickError] = useState('');
 
   const [observeStudent, setObserveStudent] = useState(null);
   const [previewStudent, setPreviewStudent] = useState(null);
@@ -218,44 +220,89 @@ export default function PortalObservationTab({
   }, [classStudents, searchQuery]);
 
   const handleQuickAttendance = async (student, newStatus) => {
+    if (!student?.id || quickSavingId) return;
+    setQuickError('');
     setQuickSavingId(`${student.id}-${newStatus}`);
     const todayObs = todayObservationByStudent[student.id];
-    const studentMissions = getMissionsForStudent(missions, classes, student);
+    const studentMissions = getMissionsForStudent(
+      missions ?? [],
+      classes ?? [],
+      student
+    );
     const defaultMission =
       todayObs?.mission_name ||
       (studentMissions.length > 0
         ? formatMissionLabel(studentMissions[0])
-        : '');
+        : 'Misi 1');
 
+    const canonicalStatus = normalizeAttendanceStatus(newStatus);
     const payload = {
       project_id: projectId,
       student_id: student.id,
       observation_date: todayStr,
-      attendance_status: newStatus,
+      attendance_status: canonicalStatus,
       mission_name: defaultMission,
-      observation_notes: todayObs?.observation_notes || '',
-      gdrive_photo_url: todayObs?.gdrive_photo_url || '',
-      is_published_to_parent: todayObs?.is_published_to_parent || false,
+      observation_notes: todayObs?.observation_notes ?? '',
+      gdrive_photo_url: todayObs?.gdrive_photo_url ?? '',
+      is_published_to_parent: Boolean(todayObs?.is_published_to_parent),
       updated_at: new Date().toISOString(),
     };
 
     try {
-      if (isPreview) {
+      if (isPreview || String(student.id).startsWith('local-')) {
         const localSaved = {
           ...payload,
           id: todayObs?.id || `local-obs-${Date.now()}`,
         };
         await onObservationSaved?.(localSaved);
-      } else if (todayObs?.id) {
-        await supabase
+        return;
+      }
+
+      if (todayObs?.id && !String(todayObs.id).startsWith('local-')) {
+        const { data, error } = await supabase
           .from('student_observations')
           .update(payload)
-          .eq('id', todayObs.id);
-        await onObservationSaved?.();
+          .eq('id', todayObs.id)
+          .select()
+          .single();
+
+        if (error) {
+          setQuickError(
+            error.message ||
+              (isEn
+                ? 'Failed to update attendance.'
+                : 'Gagal memperbarui status absensi.')
+          );
+          return;
+        }
+        await onObservationSaved?.(data || { ...payload, id: todayObs.id });
       } else {
-        await supabase.from('student_observations').insert(payload);
-        await onObservationSaved?.();
+        const { data, error } = await supabase
+          .from('student_observations')
+          .insert(payload)
+          .select()
+          .single();
+
+        if (error) {
+          setQuickError(
+            error.message ||
+              (isEn
+                ? 'Failed to save attendance.'
+                : 'Gagal menyimpan status absensi.')
+          );
+          return;
+        }
+        await onObservationSaved?.(
+          data || { ...payload, id: `local-obs-${Date.now()}` }
+        );
       }
+    } catch (err) {
+      setQuickError(
+        err?.message ||
+          (isEn
+            ? 'An error occurred while saving attendance.'
+            : 'Terjadi kesalahan saat menyimpan absensi.')
+      );
     } finally {
       setQuickSavingId(null);
     }
@@ -362,9 +409,9 @@ export default function PortalObservationTab({
       return;
     }
 
-    const emailErr = validateEmail(cleanEmail, isEn);
-    if (emailErr) {
-      setAddChildError(emailErr);
+    const emailCheck = validateEmail(cleanEmail, isEn);
+    if (!emailCheck.valid) {
+      setAddChildError(emailCheck.error);
       return;
     }
 
@@ -492,7 +539,9 @@ export default function PortalObservationTab({
         student_id: createdStudent.id,
       });
 
-      onStudentAdded(createdStudent);
+      if (createdStudent) {
+        onStudentAdded?.(createdStudent);
+      }
       setChildName('');
       setParentName('');
       setParentEmail('');
@@ -562,6 +611,22 @@ export default function PortalObservationTab({
           />
         </div>
       </div>
+
+      {quickError && (
+        <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-700 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 shrink-0" />
+            <span>{quickError}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setQuickError('')}
+            className="p-1 rounded-lg hover:bg-rose-100"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
 
       {/* Mode Switcher & Search Bar */}
       <div className="rounded-2xl border border-slate-200 bg-white p-4 flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3">
@@ -657,7 +722,7 @@ export default function PortalObservationTab({
                       className="w-9 h-9 rounded-full flex items-center justify-center text-white text-xs font-bold shrink-0"
                       style={{ backgroundColor: themeColor }}
                     >
-                      {student.student_name.charAt(0).toUpperCase()}
+                      {(student?.student_name || '?').charAt(0).toUpperCase()}
                     </div>
                     <div className="min-w-0">
                       <p className="text-sm font-semibold text-slate-900 truncate">

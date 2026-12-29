@@ -242,11 +242,11 @@ export default function ParentPortalPage({
   const latestObs = childObservations[0] || null;
   const completedMissions = latestObs
     ? parseMissionNumber(latestObs.mission_name)
-    : 1;
+    : 0;
 
   const attendanceCounts = useMemo(() => {
     if (childObservations.length === 0) {
-      return { present: 1, excused: 0, sick: 0 };
+      return { present: 0, excused: 0, sick: 0 };
     }
     let present = 0;
     let excused = 0;
@@ -593,7 +593,11 @@ export default function ParentPortalPage({
                   {completedMissions} / 12
                 </p>
                 <p className="mt-1 text-xs text-slate-500">
-                  Progres: {latestObs?.mission_name || 'Misi 1'}
+                  {latestObs?.mission_name
+                    ? `Progres: ${latestObs.mission_name}`
+                    : lang === 'EN'
+                      ? 'No missions recorded yet'
+                      : 'Belum ada misi tercatat'}
                 </p>
               </div>
 

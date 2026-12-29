@@ -38,6 +38,35 @@ import PortalInfoCalendarTab from '../components/portal/PortalInfoCalendarTab';
 import PortalManageAccountsTab from '../components/portal/PortalManageAccountsTab';
 import ParentPortalPage from './ParentPortalPage';
 
+function normalizeSchoolRole(rawRole) {
+  const r = String(rawRole || '')
+    .trim()
+    .toUpperCase();
+  if (r === 'ADMIN' || r === 'ADMINISTRATOR') return 'ADMIN';
+  if (
+    r === 'TUTOR' ||
+    r === 'GURU' ||
+    r === 'TEACHER' ||
+    r === 'TUTOR / GURU' ||
+    r === 'ASTOR' ||
+    r === 'ASISTEN_TUTOR' ||
+    r === 'ASSISTANT_TUTOR' ||
+    r === 'FACILITATOR'
+  ) {
+    return 'GURU';
+  }
+  if (
+    r === 'PARENT' ||
+    r === 'ORANG_TUA' ||
+    r === 'ORANG TUA' ||
+    r === 'WALI' ||
+    r === 'GUARDIAN'
+  ) {
+    return 'PARENT';
+  }
+  return null;
+}
+
 function readStoredSchoolSession(slug) {
   try {
     const raw = localStorage.getItem(`school_session_${slug}`);
@@ -132,13 +161,10 @@ export default function SchoolPortalPage() {
   }, [slug]);
 
   // Normalize role dari schoolSession
-  const normalizedRole = useMemo(() => {
-    const r = String(schoolSession?.role || '').toUpperCase();
-    if (r === 'ADMIN') return 'ADMIN';
-    if (r === 'TUTOR' || r === 'GURU') return 'GURU';
-    if (r === 'PARENT' || r === 'ORANG_TUA') return 'PARENT';
-    return null;
-  }, [schoolSession]);
+  const normalizedRole = useMemo(
+    () => normalizeSchoolRole(schoolSession?.role),
+    [schoolSession]
+  );
 
   // 2. Hanya load data portal jika schoolSession sudah valid & bukan PARENT
   const loadWorkspaceData = useCallback(async () => {
@@ -349,30 +375,51 @@ export default function SchoolPortalPage() {
 
     setLoggingIn(true);
     try {
-      const { data: accountRow, error: accErr } = await supabase
+      const { data: accountRows, error: accErr } = await supabase
         .from('school_accounts')
         .select('*')
         .eq('project_id', project.id)
         .ilike('email', trimmedEmail)
-        .maybeSingle();
+        .limit(1);
 
-      if (accErr || !accountRow) {
+      if (accErr) {
         setLoggingIn(false);
         setLoginError(
           isEn
-            ? 'Invalid email or password, or account not registered at this school.'
-            : 'Email atau password salah, atau akun tidak terdaftar di sekolah ini.'
+            ? `Failed to verify account: ${accErr.message}`
+            : `Gagal memverifikasi akun: ${accErr.message}`
         );
         return;
       }
 
-      // Jika akun Orang Tua belum pernah diaktivasi (password masih kosong)
-      if (accountRow.role === 'PARENT' && (!accountRow.password || accountRow.password.length === 0)) {
+      const accountRow = accountRows?.[0] || null;
+
+      if (!accountRow) {
         setLoggingIn(false);
         setLoginError(
           isEn
-            ? 'Your parent account is not activated yet. Please click "Parent Account Activation" below to set your password.'
-            : 'Akun orang tua Anda belum diaktivasi. Silakan klik "Aktivasi Akun Orang Tua" di bawah untuk membuat kata sandi.'
+            ? 'Account not registered at this school.'
+            : 'Akun tidak terdaftar di sekolah ini.'
+        );
+        return;
+      }
+
+      const rowRole = normalizeSchoolRole(accountRow.role);
+
+      // Jika akun Orang Tua belum pernah diaktivasi (belum punya password & belum punya auth_user_id)
+      if (
+        rowRole === 'PARENT' &&
+        !accountRow.password &&
+        !accountRow.auth_user_id
+      ) {
+        setLoggingIn(false);
+        setActivationMode(true);
+        setLoginPassword('');
+        setConfirmPassword('');
+        setLoginError(
+          isEn
+            ? 'Your parent account has not been activated yet. Please create a new password below to sign in.'
+            : 'Akun orang tua Anda belum diaktivasi. Silakan buat kata sandi baru di bawah ini untuk masuk.'
         );
         return;
       }
@@ -381,7 +428,7 @@ export default function SchoolPortalPage() {
       if (accountRow.password && accountRow.password.length > 0) {
         isPasswordValid = accountRow.password === loginPassword;
       } else {
-        // Fallback jika akun lama belum menyimpan kolom password
+        // Fallback jika akun menggunakan Supabase Auth tanpa kolom password plaintext
         const { error: authCheckErr } =
           await supabaseAuthCreator.auth.signInWithPassword({
             email: trimmedEmail,
@@ -394,8 +441,8 @@ export default function SchoolPortalPage() {
         setLoggingIn(false);
         setLoginError(
           isEn
-            ? 'Invalid email or password, or account not registered at this school.'
-            : 'Email atau password salah, atau akun tidak terdaftar di sekolah ini.'
+            ? 'Incorrect email or password.'
+            : 'Email atau password salah.'
         );
         return;
       }
@@ -406,7 +453,7 @@ export default function SchoolPortalPage() {
         auth_user_id: accountRow.auth_user_id,
         full_name: accountRow.full_name,
         email: accountRow.email,
-        role: accountRow.role,
+        role: rowRole || accountRow.role,
         assigned_class_id: accountRow.assigned_class_id,
         assigned_class_name: accountRow.assigned_class_name,
       };
@@ -461,13 +508,16 @@ export default function SchoolPortalPage() {
 
     setLoggingIn(true);
     try {
-      const { data: accountRow, error: accErr } = await supabase
+      const { data: accountRows, error: accErr } = await supabase
         .from('school_accounts')
         .select('*')
         .eq('project_id', project.id)
         .ilike('email', trimmedEmail)
-        .eq('role', 'PARENT')
-        .maybeSingle();
+        .limit(5);
+
+      const accountRow = (accountRows || []).find(
+        (r) => normalizeSchoolRole(r.role) === 'PARENT'
+      );
 
       if (accErr || !accountRow) {
         setLoggingIn(false);
@@ -896,17 +946,32 @@ export default function SchoolPortalPage() {
             projectId={project.id}
             themeColor={themeColor}
             classes={classes}
+            accounts={accounts}
             missions={curriculumMissions}
             selectedClass={selectedClass}
             onSelectClass={setSelectedClass}
             canEditMissions={
               normalizedRole === 'ADMIN' || normalizedRole === 'GURU'
             }
+            isAdmin={normalizedRole === 'ADMIN'}
+            currentAccount={schoolSession}
+            onOpenAccountsTab={
+              normalizedRole === 'ADMIN'
+                ? () => setActiveTab('accounts')
+                : undefined
+            }
             onClassAdded={(newCls) =>
               setClasses((prev) =>
                 [...prev, newCls].sort((a, b) =>
                   a.class_name.localeCompare(b.class_name)
                 )
+              )
+            }
+            onClassUpdated={(updCls) =>
+              setClasses((prev) =>
+                prev
+                  .map((c) => (c.id === updCls.id ? updCls : c))
+                  .sort((a, b) => a.class_name.localeCompare(b.class_name))
               )
             }
             onClassDeleted={(clsId) =>
@@ -996,14 +1061,16 @@ export default function SchoolPortalPage() {
               );
             }}
             onObservationSaved={(savedObs) => {
+              if (!savedObs || !savedObs.id) return;
               setObservations((prev) => {
-                const exists = prev.some((o) => o.id === savedObs.id);
+                const list = prev || [];
+                const exists = list.some((o) => o?.id === savedObs.id);
                 if (exists) {
-                  return prev.map((o) =>
-                    o.id === savedObs.id ? savedObs : o
+                  return list.map((o) =>
+                    o?.id === savedObs.id ? savedObs : o
                   );
                 }
-                return [savedObs, ...prev];
+                return [savedObs, ...list];
               });
             }}
           />

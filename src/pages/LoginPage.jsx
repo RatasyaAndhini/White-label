@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { ArrowRight, Loader2, Lock, Mail } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
+import { validateEmail } from '../utils/validation';
 import SupabaseConfigNotice from '../components/SupabaseConfigNotice';
 import LanguageToggleButton from '../components/LanguageToggleButton';
 import PasswordInput from '../components/PasswordInput';
@@ -28,25 +29,37 @@ export default function LoginPage() {
     e.preventDefault();
     setError('');
 
-    if (!email.trim() || !password) {
+    const cleanEmail = email.trim().toLowerCase();
+    if (!cleanEmail || !password) {
       setError('Email dan password wajib diisi.');
       return;
     }
 
-    setSubmitting(true);
-    const { error: authError } = await signIn(email.trim(), password);
-    setSubmitting(false);
-
-    if (authError) {
-      if (authError.message.toLowerCase().includes('invalid login credentials')) {
-        setError('Email atau password salah. Silakan periksa kembali.');
-      } else {
-        setError(authError.message);
-      }
+    const emailCheck = validateEmail(cleanEmail, isEn);
+    if (!emailCheck.valid) {
+      setError(emailCheck.error);
       return;
     }
 
-    navigate('/dashboard', { replace: true });
+    setSubmitting(true);
+    try {
+      const { error: authError } = await signIn(cleanEmail, password);
+      if (authError) {
+        if (
+          authError.message.toLowerCase().includes('invalid login credentials')
+        ) {
+          setError('Email atau password salah. Silakan periksa kembali.');
+        } else {
+          setError(authError.message);
+        }
+        return;
+      }
+      navigate('/dashboard', { replace: true });
+    } catch (err) {
+      setError(err?.message || 'Terjadi kesalahan saat masuk.');
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -85,7 +98,7 @@ export default function LoginPage() {
             </div>
           )}
 
-          <form onSubmit={handleSubmit} className="space-y-5">
+          <form onSubmit={handleSubmit} autoComplete="off" className="space-y-5">
             <div>
               <label
                 htmlFor="login-email"

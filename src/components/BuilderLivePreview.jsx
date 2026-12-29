@@ -438,7 +438,6 @@ export default function BuilderLivePreview({
       ? window.location.origin
       : 'http://localhost:5173';
   const addressUrl = `${origin}/s/${slug}`;
-  const parentPortalEnabled = Boolean(enabledFeatures?.parent_portal);
 
   // Mapping key antara FEATURE_MODULES dan tab key asli di SchoolPortalPage
   const portalTabKeyMap = {
@@ -488,7 +487,7 @@ export default function BuilderLivePreview({
       slug,
       theme_color: effectiveColor,
       logo_url: logoUrl,
-      enabled_features: enabledFeatures,
+      enabled_features: { ...enabledFeatures, parent_portal: true },
     }),
     [displayName, slug, effectiveColor, logoUrl, enabledFeatures]
   );
@@ -534,7 +533,7 @@ export default function BuilderLivePreview({
     if (inEl) observer.observe(inEl);
 
     return () => observer.disconnect();
-  }, [rolePreview, schoolTab, parentPortalEnabled, zoomMode]);
+  }, [rolePreview, schoolTab, zoomMode]);
 
   const autoScale =
     containerWidth > 0 ? Math.min(1, containerWidth / DESKTOP_WIDTH) : 1;
@@ -618,19 +617,6 @@ export default function BuilderLivePreview({
             zoomMode === 'auto' ? 'overflow-x-hidden' : 'overflow-x-auto'
           }`}
         >
-          {rolePreview === 'parent' && !parentPortalEnabled ? (
-            <div className="h-full flex items-center justify-center p-8 text-center">
-              <div className="max-w-sm rounded-2xl border border-dashed border-slate-300 bg-white p-6 space-y-2">
-                <Globe className="w-8 h-8 text-slate-300 mx-auto" />
-                <p className="text-xs font-bold text-slate-800">
-                  Parent Portal Dinonaktifkan
-                </p>
-                <p className="text-[11px] text-slate-500">
-                  Centang modul <strong>Parent Portal (/p/:slug)</strong> di panel kiri untuk mengaktifkan tampilan Orang Tua ini.
-                </p>
-              </div>
-            </div>
-          ) : (
             <div
               style={{
                 height: contentHeight
@@ -787,16 +773,37 @@ export default function BuilderLivePreview({
                       projectId="preview-project"
                       themeColor={effectiveColor}
                       classes={classes}
+                      accounts={accounts}
                       missions={missions}
                       selectedClass={selectedClass}
                       onSelectClass={setSelectedClass}
                       canEditMissions
+                      isAdmin={rolePreview === 'admin'}
+                      currentAccount={
+                        rolePreview === 'admin'
+                          ? accounts[0]
+                          : accounts[1] || null
+                      }
                       isPreview
+                      onOpenAccountsTab={
+                        rolePreview === 'admin'
+                          ? () => handleNavigateFromDashboard('accounts')
+                          : undefined
+                      }
                       onClassAdded={(newCls) =>
                         setClasses((prev) =>
                           [...prev, newCls].sort((a, b) =>
                             a.class_name.localeCompare(b.class_name)
                           )
+                        )
+                      }
+                      onClassUpdated={(updCls) =>
+                        setClasses((prev) =>
+                          prev
+                            .map((c) => (c.id === updCls.id ? updCls : c))
+                            .sort((a, b) =>
+                              a.class_name.localeCompare(b.class_name)
+                            )
                         )
                       }
                       onClassDeleted={(clsId) =>
@@ -1011,7 +1018,6 @@ export default function BuilderLivePreview({
                 )}
               </div>
             </div>
-          )}
         </div>
       </div>
     </div>

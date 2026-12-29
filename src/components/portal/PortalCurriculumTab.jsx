@@ -141,15 +141,28 @@ function MissionNameCombobox({
   );
 }
 
+function normalizeClassName(str = '') {
+  return String(str || '')
+    .trim()
+    .replace(/\s+/g, ' ')
+    .replace(/\s*-\s*/g, ' - ')
+    .toLowerCase();
+}
+
 export default function PortalCurriculumTab({
   projectId,
   themeColor,
   classes,
+  accounts = [],
   missions = [],
   selectedClass = 'ALL',
   onSelectClass,
   canEditMissions = true,
+  isAdmin = true,
+  currentAccount = null,
+  onOpenAccountsTab,
   onClassAdded,
+  onClassUpdated,
   onClassDeleted,
   onMissionAdded,
   onMissionUpdated,
@@ -157,11 +170,89 @@ export default function PortalCurriculumTab({
 }) {
   const { t } = useLanguage();
 
-  // Add Class form state
+  // Deduplikasi daftar kelas di UI berdasarkan id & normalized_name
+  const uniqueClasses = useMemo(() => {
+    const seenIds = new Set();
+    const seenNames = new Set();
+    const result = [];
+    for (const cls of classes || []) {
+      if (!cls) continue;
+      const norm = normalizeClassName(cls.class_name);
+      if (seenIds.has(cls.id) || (norm && seenNames.has(norm))) continue;
+      seenIds.add(cls.id);
+      if (norm) seenNames.add(norm);
+      result.push(cls);
+    }
+    return result;
+  }, [classes]);
+
+  // Daftar akun guru / tutor / astor dari school_accounts
+  const tutorAccounts = useMemo(() => {
+    return (accounts || []).filter((acc) => {
+      const r = String(acc?.role || '').trim().toUpperCase();
+      return (
+        r === 'TUTOR' ||
+        r === 'GURU' ||
+        r === 'TEACHER' ||
+        r === 'ASTOR' ||
+        r === 'ASISTEN_TUTOR' ||
+        r === 'ASSISTANT_TUTOR' ||
+        r === 'FACILITATOR'
+      );
+    });
+  }, [accounts]);
+
+  // Prioritaskan role TUTOR di dropdown Tutor & role ASTOR di dropdown Asisten Tutor
+  const tutorOptions = useMemo(() => {
+    return [...tutorAccounts].sort((a, b) => {
+      const aIsAstor = ['ASTOR', 'ASISTEN_TUTOR', 'ASSISTANT_TUTOR'].includes(
+        String(a?.role || '').trim().toUpperCase()
+      );
+      const bIsAstor = ['ASTOR', 'ASISTEN_TUTOR', 'ASSISTANT_TUTOR'].includes(
+        String(b?.role || '').trim().toUpperCase()
+      );
+      if (aIsAstor === bIsAstor) return 0;
+      return aIsAstor ? 1 : -1;
+    });
+  }, [tutorAccounts]);
+
+  const astorOptions = useMemo(() => {
+    return [...tutorAccounts].sort((a, b) => {
+      const aIsAstor = ['ASTOR', 'ASISTEN_TUTOR', 'ASSISTANT_TUTOR'].includes(
+        String(a?.role || '').trim().toUpperCase()
+      );
+      const bIsAstor = ['ASTOR', 'ASISTEN_TUTOR', 'ASSISTANT_TUTOR'].includes(
+        String(b?.role || '').trim().toUpperCase()
+      );
+      if (aIsAstor === bIsAstor) return 0;
+      return aIsAstor ? -1 : 1;
+    });
+  }, [tutorAccounts]);
+
+  // Form Tambah Kelas Baru (Nama Kelas + Tutor & Asisten Tutor)
   const [className, setClassName] = useState('');
-  const [classDesc, setClassDesc] = useState('');
-  const [addingClass, setAddingClass] = useState(false);
+  const [selectedTutorId, setSelectedTutorId] = useState('');
+  const [selectedAstorId, setSelectedAstorId] = useState('');
+  const [savingClass, setSavingClass] = useState(false);
   const [classError, setClassError] = useState('');
+  const [classSuccess, setClassSuccess] = useState('');
+
+  const prefillClassForm = (cls) => {
+    setClassError('');
+    setClassSuccess('');
+    if (!cls) return;
+    setClassName(cls.class_name || '');
+    const matchedTutor =
+      cls.tutor_account_id ||
+      tutorAccounts.find((a) => a.full_name === cls.tutor_name)?.id ||
+      '';
+    const matchedAstor =
+      cls.assistant_tutor_account_id ||
+      tutorAccounts.find((a) => a.full_name === cls.assistant_tutor_name)?.id ||
+      '';
+    setSelectedTutorId(matchedTutor);
+    setSelectedAstorId(matchedAstor);
+  };
 
   // Curriculum Missions filter & add modal
   const [termFilter, setTermFilter] = useState('ALL'); // 'ALL' | 'Semester 1' | 'Semester 2'
@@ -266,58 +357,143 @@ export default function PortalCurriculumTab({
     setShowAddModal(true);
   };
 
-  const handleAddClass = async (e) => {
+  // Simpan kelas baru atau UPDATE kelas yang sudah ada di public.classes (anti-duplikat)
+  const handleSaveClass = async (e) => {
     e.preventDefault();
+    if (savingClass) return;
     setClassError('');
+    setClassSuccess('');
+
     const formattedClassName = toTitleCase(className);
     if (!formattedClassName) {
       setClassError('Nama kelas wajib diisi.');
       return;
     }
 
-    setAddingClass(true);
-    const payload = {
-      project_id: projectId,
-      class_name: formattedClassName,
-      description: classDesc.trim(),
-    };
-
-    if (isPreview) {
-      setAddingClass(false);
-      onClassAdded({
-        ...payload,
-        id: `local-cls-${Date.now()}`,
-        created_at: new Date().toISOString(),
-      });
-      setClassName('');
-      setClassDesc('');
+    if (
+      selectedTutorId &&
+      selectedAstorId &&
+      selectedTutorId === selectedAstorId
+    ) {
+      setClassError(
+        'Akun yang sama tidak dapat dipilih sebagai Tutor dan Asisten Tutor sekaligus.'
+      );
       return;
     }
 
-    const { data, error } = await supabase
-      .from('classes')
-      .insert(payload)
-      .select()
-      .single();
+    const normalized = normalizeClassName(formattedClassName);
+    const existingMatch = uniqueClasses.find(
+      (c) => normalizeClassName(c.class_name) === normalized
+    );
 
-    setAddingClass(false);
+    const tutorAcc =
+      tutorAccounts.find((a) => a.id === selectedTutorId) || null;
+    const astorAcc =
+      tutorAccounts.find((a) => a.id === selectedAstorId) || null;
 
-    if (error) {
-      if (error.code === '23505') {
-        setClassError(`Kelas "${formattedClassName}" sudah ada.`);
+    const teacherParts = [];
+    if (tutorAcc?.full_name) teacherParts.push(`Tutor: ${tutorAcc.full_name}`);
+    if (astorAcc?.full_name) teacherParts.push(`Astor: ${astorAcc.full_name}`);
+
+    const payload = {
+      project_id: projectId,
+      class_name: formattedClassName,
+      normalized_name: normalized,
+      tutor_account_id: tutorAcc?.id || null,
+      assistant_tutor_account_id: astorAcc?.id || null,
+      tutor_name: tutorAcc?.full_name || null,
+      assistant_tutor_name: astorAcc?.full_name || null,
+      description: teacherParts.join(' • '),
+    };
+
+    setSavingClass(true);
+    try {
+      if (isPreview) {
+        if (existingMatch) {
+          onClassUpdated?.({ ...existingMatch, ...payload });
+          setClassSuccess(`Kelas "${formattedClassName}" berhasil diperbarui.`);
+        } else {
+          onClassAdded?.({
+            ...payload,
+            id: `local-cls-${Date.now()}`,
+            created_at: new Date().toISOString(),
+          });
+          setClassSuccess(`Kelas "${formattedClassName}" berhasil ditambahkan.`);
+        }
+        setClassName('');
+        setSelectedTutorId('');
+        setSelectedAstorId('');
         return;
       }
-      onClassAdded({
-        ...payload,
-        id: `local-cls-${Date.now()}`,
-        created_at: new Date().toISOString(),
-      });
-    } else if (data) {
-      onClassAdded(data);
-    }
 
-    setClassName('');
-    setClassDesc('');
+      if (existingMatch && !String(existingMatch.id).startsWith('local-')) {
+        const { data, error } = await supabase
+          .from('classes')
+          .update(payload)
+          .eq('id', existingMatch.id)
+          .select()
+          .single();
+
+        if (error) {
+          setClassError(error.message || 'Gagal memperbarui kelas.');
+          return;
+        }
+        onClassUpdated?.(data || { ...existingMatch, ...payload });
+        setClassSuccess(`Kelas "${formattedClassName}" berhasil diperbarui.`);
+      } else {
+        const { data, error } = await supabase
+          .from('classes')
+          .insert(payload)
+          .select()
+          .single();
+
+        if (error) {
+          if (error.code === '23505') {
+            const { data: existingDb } = await supabase
+              .from('classes')
+              .select('*')
+              .eq('project_id', projectId)
+              .eq('normalized_name', normalized)
+              .limit(1);
+            const targetRow = existingDb?.[0];
+            if (targetRow?.id) {
+              const { data: updatedRow, error: updErr } = await supabase
+                .from('classes')
+                .update(payload)
+                .eq('id', targetRow.id)
+                .select()
+                .single();
+              if (!updErr && updatedRow) {
+                onClassUpdated?.(updatedRow);
+                setClassSuccess(
+                  `Kelas "${formattedClassName}" berhasil diperbarui.`
+                );
+                setClassName('');
+                setSelectedTutorId('');
+                setSelectedAstorId('');
+                return;
+              }
+            }
+            setClassError(`Kelas "${formattedClassName}" sudah ada.`);
+            return;
+          }
+          setClassError(error.message || 'Gagal menyimpan kelas.');
+          return;
+        }
+        if (data) {
+          onClassAdded?.(data);
+        }
+        setClassSuccess(`Kelas "${formattedClassName}" berhasil ditambahkan.`);
+      }
+
+      setClassName('');
+      setSelectedTutorId('');
+      setSelectedAstorId('');
+    } catch (err) {
+      setClassError(err?.message || 'Terjadi kesalahan saat menyimpan kelas.');
+    } finally {
+      setSavingClass(false);
+    }
   };
 
   const handleDeleteClass = async (e, cls) => {
@@ -507,75 +683,133 @@ export default function PortalCurriculumTab({
         )}
       </div>
 
-      {/* Seksi Input Kelas & Daftar Kelas Aktif Interaktif */}
+      {/* Seksi Tambah Kelas Baru (Khusus Admin) & Daftar Kelas Aktif Interaktif */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-        <form
-          onSubmit={handleAddClass}
-          className="lg:col-span-5 rounded-2xl border border-slate-200 bg-white p-5 space-y-4 shadow-xs"
-        >
-          <div className="flex items-center gap-2 border-b border-slate-100 pb-3">
-            <GraduationCap className="w-4 h-4 text-indigo-600" />
-            <h3 className="text-sm font-bold text-slate-900">
-              {t('addClassTitle')}
-            </h3>
-          </div>
-
-          {classError && (
-            <div className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700 flex items-center gap-2">
-              <AlertCircle className="w-4 h-4 shrink-0" />
-              <span>{classError}</span>
-            </div>
-          )}
-
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1">
-              {t('classNameLabel')}
-            </label>
-            <input
-              type="text"
-              required
-              value={className}
-              onChange={(e) => setClassName(formatTitleCaseInput(e.target.value))}
-              onBlur={() => setClassName((prev) => toTitleCase(prev))}
-              placeholder={t('classNamePlaceholder')}
-              className="w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm focus:border-indigo-500 focus:outline-none"
-            />
-          </div>
-
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1">
-              {t('classDescLabel')}
-            </label>
-            <input
-              type="text"
-              value={classDesc}
-              onChange={(e) => setClassDesc(e.target.value)}
-              placeholder={t('classDescPlaceholder')}
-              className="w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm focus:border-indigo-500 focus:outline-none"
-            />
-          </div>
-
-          <button
-            type="submit"
-            disabled={addingClass}
-            className="w-full inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-xs font-semibold text-white shadow-xs hover:opacity-95 disabled:opacity-60 transition"
-            style={{ backgroundColor: themeColor }}
+        {isAdmin && (
+          <form
+            onSubmit={handleSaveClass}
+            className="lg:col-span-5 rounded-2xl border border-slate-200 bg-white p-5 space-y-4 shadow-xs"
           >
-            {addingClass ? (
-              <Loader2 className="w-3.5 h-3.5 animate-spin" />
-            ) : (
-              <Plus className="w-3.5 h-3.5" />
+            <div className="flex items-center gap-2 border-b border-slate-100 pb-3">
+              <GraduationCap className="w-4 h-4 text-indigo-600" />
+              <h3 className="text-sm font-bold text-slate-900">
+                {t('addClassTitle')}
+              </h3>
+            </div>
+
+            {classError && (
+              <div className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700 flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 shrink-0" />
+                <span>{classError}</span>
+              </div>
             )}
-            {t('addClassBtn')}
-          </button>
-        </form>
+
+            {classSuccess && (
+              <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-700">
+                {classSuccess}
+              </div>
+            )}
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                {t('classNameLabel')}
+              </label>
+              <input
+                type="text"
+                required
+                value={className}
+                onChange={(e) => setClassName(formatTitleCaseInput(e.target.value))}
+                onBlur={() => setClassName((prev) => toTitleCase(prev))}
+                placeholder={t('classNamePlaceholder')}
+                className="w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+              />
+            </div>
+
+            <div className="space-y-2.5 rounded-xl border border-slate-200 bg-slate-50/70 p-3">
+              <p className="text-xs font-semibold text-slate-700">
+                {t('teachingTeachersLabel')}
+              </p>
+
+              {tutorAccounts.length === 0 ? (
+                <div className="space-y-2 text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-2">
+                  <p>{t('noTutorsHint')}</p>
+                  {onOpenAccountsTab && (
+                    <button
+                      type="button"
+                      onClick={onOpenAccountsTab}
+                      className="inline-flex items-center gap-1 rounded-lg bg-amber-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-amber-700 transition"
+                    >
+                      {t('openManageAccountsBtn')}
+                    </button>
+                  )}
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                      {t('tutorLabel')}
+                    </label>
+                    <select
+                      value={selectedTutorId}
+                      onChange={(e) => setSelectedTutorId(e.target.value)}
+                      className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs focus:border-indigo-500 focus:outline-none"
+                    >
+                      <option value="">{t('selectTutorPlaceholder')}</option>
+                      {tutorOptions.map((acc) => (
+                        <option key={acc.id} value={acc.id}>
+                          {acc.full_name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                      {t('assistantTutorLabel')}
+                    </label>
+                    <select
+                      value={selectedAstorId}
+                      onChange={(e) => setSelectedAstorId(e.target.value)}
+                      className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs focus:border-indigo-500 focus:outline-none"
+                    >
+                      <option value="">{t('noAssistantOption')}</option>
+                      {astorOptions.map((acc) => (
+                        <option key={acc.id} value={acc.id}>
+                          {acc.full_name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <button
+              type="submit"
+              disabled={savingClass}
+              className="w-full inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-xs font-semibold text-white shadow-xs hover:opacity-95 disabled:opacity-60 transition"
+              style={{ backgroundColor: themeColor }}
+            >
+              {savingClass ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <Plus className="w-3.5 h-3.5" />
+              )}
+              {t('addClassBtn')}
+            </button>
+          </form>
+        )}
 
         {/* Daftar Kelas Aktif (Klik Kartu untuk Filter Kurikulum & Sinkron ke Header) */}
-        <div className="lg:col-span-7 rounded-2xl border border-slate-200 bg-white p-5 space-y-4 shadow-xs">
+        <div
+          className={`${
+            isAdmin ? 'lg:col-span-7' : 'lg:col-span-12'
+          } rounded-2xl border border-slate-200 bg-white p-5 space-y-4 shadow-xs`}
+        >
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
             <div>
               <h3 className="text-sm font-bold text-slate-900">
-                {t('activeClasses')} ({classes.length})
+                {t('activeClasses')} ({uniqueClasses.length})
               </h3>
               <p className="text-[11px] text-slate-400">
                 Klik kartu kelas untuk menyaring kurikulum khusus kelas tersebut
@@ -600,23 +834,38 @@ export default function PortalCurriculumTab({
             </button>
           </div>
 
-          {classes.length === 0 ? (
+          {uniqueClasses.length === 0 ? (
             <p className="text-xs text-slate-500 py-6 text-center">
               {t('noClasses')}
             </p>
           ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 max-h-60 overflow-y-auto pr-1">
-              {classes.map((cls) => {
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 max-h-64 overflow-y-auto pr-1">
+              {uniqueClasses.map((cls) => {
                 const isSelected = selectedClass === cls.class_name;
                 const missionCount = missions.filter(
                   (m) => m.class_id === cls.id
                 ).length;
                 const classAccent = getClassAccent(cls.class_name);
+                const isMyTutor =
+                  !isAdmin &&
+                  currentAccount &&
+                  (cls.tutor_account_id === currentAccount.id ||
+                    cls.tutor_name === currentAccount.full_name);
+                const isMyAstor =
+                  !isAdmin &&
+                  currentAccount &&
+                  (cls.assistant_tutor_account_id === currentAccount.id ||
+                    cls.assistant_tutor_name === currentAccount.full_name);
 
                 return (
                   <div
                     key={cls.id}
-                    onClick={() => onSelectClass?.(cls.class_name)}
+                    onClick={() => {
+                      onSelectClass?.(cls.class_name);
+                      if (isAdmin) {
+                        prefillClassForm(cls);
+                      }
+                    }}
                     className={`card-lift rounded-xl border p-3.5 cursor-pointer flex items-start justify-between gap-2 ${
                       classAccent.borderLeftClass
                     } ${
@@ -644,19 +893,47 @@ export default function PortalCurriculumTab({
                         <span className="rounded-full bg-white border border-slate-200 px-2 py-0.5 text-[10px] font-semibold text-slate-600 shrink-0">
                           {missionCount} misi
                         </span>
+                        {(isMyTutor || isMyAstor) && (
+                          <span className="rounded-full bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 shrink-0">
+                            {t('yourClassBadge')} ({isMyTutor ? t('tutorLabel') : 'Astor'})
+                          </span>
+                        )}
                       </div>
-                      <p className="text-xs text-slate-500 mt-0.5 line-clamp-2">
-                        {cls.description || 'Kelas aktif'}
-                      </p>
+                      <div className="mt-1 text-xs text-slate-500 space-y-0.5">
+                        {cls.tutor_name || cls.assistant_tutor_name ? (
+                          <>
+                            <p className="truncate">
+                              <span className="font-medium text-slate-600">
+                                {t('tutorLabel')}:
+                              </span>{' '}
+                              {cls.tutor_name || t('notAssignedYet')}
+                            </p>
+                            {cls.assistant_tutor_name && (
+                              <p className="truncate">
+                                <span className="font-medium text-slate-600">
+                                  {t('assistantTutorLabel')}:
+                                </span>{' '}
+                                {cls.assistant_tutor_name}
+                              </p>
+                            )}
+                          </>
+                        ) : (
+                          <p className="line-clamp-2">
+                            {cls.description || t('notAssignedYet')}
+                          </p>
+                        )}
+                      </div>
                     </div>
-                    <button
-                      type="button"
-                      onClick={(e) => handleDeleteClass(e, cls)}
-                      title="Hapus Kelas"
-                      className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 shrink-0"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
+                    {isAdmin && (
+                      <button
+                        type="button"
+                        onClick={(e) => handleDeleteClass(e, cls)}
+                        title="Hapus Kelas"
+                        className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 shrink-0"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
                   </div>
                 );
               })}

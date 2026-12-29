@@ -267,7 +267,7 @@ export default function BuilderPage() {
             slug: cleanSlug,
             theme_color: themeColor,
             logo_url: finalLogoUrl || null,
-            enabled_features: enabledFeatures,
+            enabled_features: { ...enabledFeatures, parent_portal: true },
           })
           .eq('id', id)
           .eq('user_id', user.id);
@@ -290,7 +290,7 @@ export default function BuilderPage() {
             slug: cleanSlug,
             theme_color: themeColor,
             logo_url: finalLogoUrl || null,
-            enabled_features: enabledFeatures,
+            enabled_features: { ...enabledFeatures, parent_portal: true },
           })
           .select()
           .single();
@@ -623,12 +623,15 @@ export default function BuilderPage() {
                   3. Checklist Modul Fitur
                 </h2>
                 <span className="text-xs font-medium text-indigo-600">
-                  {Object.values(enabledFeatures).filter(Boolean).length} dipilih
+                  {FEATURE_MODULES.filter(
+                    (m) => m.key !== 'parent_portal' && Boolean(enabledFeatures[m.key])
+                  ).length}{' '}
+                  dipilih
                 </span>
               </div>
 
               <div className="space-y-2.5">
-                {FEATURE_MODULES.map((mod) => {
+                {FEATURE_MODULES.filter((mod) => mod.key !== 'parent_portal').map((mod) => {
                   const checked = Boolean(enabledFeatures[mod.key]);
                   return (
                     <label

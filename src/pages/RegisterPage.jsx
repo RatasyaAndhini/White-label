@@ -3,13 +3,14 @@ import { Link, useNavigate } from 'react-router-dom';
 import { ArrowRight, CheckCircle2, Loader2, Lock, Mail, User } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
+import { validateEmail } from '../utils/validation';
 import SupabaseConfigNotice from '../components/SupabaseConfigNotice';
 import LanguageToggleButton from '../components/LanguageToggleButton';
 import PasswordInput from '../components/PasswordInput';
 
 export default function RegisterPage() {
   const navigate = useNavigate();
-  const { user, signUp } = useAuth();
+  const { user, signUp, signIn } = useAuth();
   const { lang } = useLanguage();
   const isEn = lang === 'EN';
 
@@ -32,8 +33,17 @@ export default function RegisterPage() {
     setError('');
     setSuccessMsg('');
 
-    if (!fullName.trim() || !email.trim() || !password) {
+    const cleanEmail = email.trim().toLowerCase();
+    const cleanName = fullName.trim();
+
+    if (!cleanName || !cleanEmail || !password) {
       setError('Nama lengkap, email, dan password wajib diisi.');
+      return;
+    }
+
+    const emailCheck = validateEmail(cleanEmail, isEn);
+    if (!emailCheck.valid) {
+      setError(emailCheck.error);
       return;
     }
 
@@ -48,24 +58,40 @@ export default function RegisterPage() {
     }
 
     setSubmitting(true);
-    const { data, error: signUpError } = await signUp(
-      email.trim(),
-      password,
-      fullName.trim()
-    );
-    setSubmitting(false);
+    try {
+      const { data, error: signUpError } = await signUp(
+        cleanEmail,
+        password,
+        cleanName
+      );
 
-    if (signUpError) {
-      setError(signUpError.message);
-      return;
-    }
+      if (signUpError) {
+        setError(signUpError.message);
+        return;
+      }
 
-    if (data?.session) {
-      navigate('/dashboard', { replace: true });
-    } else {
+      if (data?.session) {
+        navigate('/dashboard', { replace: true });
+        return;
+      }
+
+      // Jika session belum langsung aktif, coba auto-login langsung
+      const { data: loginData, error: loginErr } = await signIn(
+        cleanEmail,
+        password
+      );
+      if (!loginErr && loginData?.session) {
+        navigate('/dashboard', { replace: true });
+        return;
+      }
+
       setSuccessMsg(
         'Pendaftaran berhasil! Silakan cek kotak masuk email Anda untuk verifikasi sebelum masuk.'
       );
+    } catch (err) {
+      setError(err?.message || 'Terjadi kesalahan saat mendaftar.');
+    } finally {
+      setSubmitting(false);
     }
   };
 

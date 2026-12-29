@@ -53,7 +53,7 @@ CREATE TABLE IF NOT EXISTS public.school_accounts (
   full_name TEXT NOT NULL,
   email TEXT NOT NULL,
   password TEXT NOT NULL DEFAULT '',
-  role TEXT NOT NULL CHECK (role IN ('ADMIN', 'TUTOR', 'PARENT')),
+  role TEXT NOT NULL CHECK (role IN ('ADMIN', 'TUTOR', 'ASTOR', 'ASSISTANT_TUTOR', 'GURU', 'PARENT', 'admin', 'tutor', 'astor', 'assistant_tutor', 'parent')),
   assigned_class_id UUID REFERENCES public.classes(id) ON DELETE SET NULL,
   assigned_class_name TEXT DEFAULT '',
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -62,6 +62,13 @@ CREATE TABLE IF NOT EXISTS public.school_accounts (
 
 ALTER TABLE public.school_accounts
   ADD COLUMN IF NOT EXISTS password TEXT NOT NULL DEFAULT '';
+
+-- Pastikan constraint role mendukung ADMIN, TUTOR, ASTOR / ASSISTANT_TUTOR, GURU, dan PARENT
+ALTER TABLE public.school_accounts
+  DROP CONSTRAINT IF EXISTS school_accounts_role_check;
+ALTER TABLE public.school_accounts
+  ADD CONSTRAINT school_accounts_role_check
+  CHECK (role IN ('ADMIN', 'TUTOR', 'ASTOR', 'ASSISTANT_TUTOR', 'GURU', 'PARENT', 'admin', 'tutor', 'astor', 'assistant_tutor', 'parent'));
 
 -- Tabel students: daftar siswa per project sekolah
 CREATE TABLE IF NOT EXISTS public.students (
@@ -94,7 +101,7 @@ CREATE TABLE IF NOT EXISTS public.student_observations (
   student_id UUID NOT NULL REFERENCES public.students(id) ON DELETE CASCADE,
   observation_date DATE NOT NULL DEFAULT CURRENT_DATE,
   mission_name TEXT NOT NULL DEFAULT 'Misi 1',
-  attendance_status TEXT NOT NULL DEFAULT 'Hadir' CHECK (attendance_status IN ('Hadir', 'Izin', 'Sakit')),
+  attendance_status TEXT NOT NULL DEFAULT 'Hadir' CHECK (attendance_status IN ('Hadir', 'Izin', 'Sakit', 'Alpha')),
   observation_notes TEXT NOT NULL DEFAULT '',
   gdrive_photo_url TEXT DEFAULT '',
   is_published_to_parent BOOLEAN NOT NULL DEFAULT false,

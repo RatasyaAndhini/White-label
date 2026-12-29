@@ -55,7 +55,20 @@ export function AuthProvider({ children }) {
   };
 
   const signOut = async () => {
-    return supabase.auth.signOut();
+    const res = await supabase.auth.signOut();
+    try {
+      Object.keys(localStorage).forEach((k) => {
+        if (k.startsWith('sb-') || k.includes('supabase.auth')) {
+          localStorage.removeItem(k);
+        }
+      });
+      sessionStorage.clear();
+    } catch {
+      // ignore storage errors
+    }
+    setSession(null);
+    setUser(null);
+    return res;
   };
 
   return (

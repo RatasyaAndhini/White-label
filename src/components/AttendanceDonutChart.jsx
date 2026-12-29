@@ -2,10 +2,11 @@ export default function AttendanceDonutChart({
   present = 0,
   excused = 0,
   sick = 0,
+  absent = 0,
   size = 116,
   label = 'Attendance',
 }) {
-  const total = present + excused + sick;
+  const total = present + excused + sick + absent;
   const radius = 40;
   const circumference = 2 * Math.PI * radius;
 

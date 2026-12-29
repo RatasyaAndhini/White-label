@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { useLanguage } from '../context/LanguageContext';
 import { getObservationDateString } from '../utils/date';
 import { formatMissionLabel } from '../utils/missions';
+import { normalizeAttendanceStatus } from '../utils/attendance';
 
 function normalizeSemesterFromText(raw) {
   const val = String(raw || '').trim().toLowerCase();
@@ -82,21 +83,21 @@ export default function SemesterAttendanceDonut({
     };
 
     // 1. Dari daily_attendance_records
-    for (const r of attendanceRecords) {
-      if (studentId && r.student_id !== studentId) continue;
-      const d = String(r.attendance_date || '').slice(0, 10);
-      if (!d || !r.status) continue;
+    for (const r of attendanceRecords ?? []) {
+      if (studentId && r?.student_id !== studentId) continue;
+      const d = String(r?.attendance_date || '').slice(0, 10);
+      if (!d || !r?.status) continue;
       const sem = getSemesterFromDateStr(d);
-      bySem[sem].set(d, r.status);
+      bySem[sem].set(d, normalizeAttendanceStatus(r.status));
     }
 
     // 2. Dari student_observations (lebih baru / prioritas)
-    for (const o of observations) {
-      if (studentId && o.student_id !== studentId) continue;
+    for (const o of observations ?? []) {
+      if (studentId && o?.student_id !== studentId) continue;
       const d = getObservationDateString(o);
-      if (!d || !o.attendance_status) continue;
+      if (!d || !o?.attendance_status) continue;
       const sem = resolveSemesterForObs(o);
-      bySem[sem].set(d, o.attendance_status);
+      bySem[sem].set(d, normalizeAttendanceStatus(o.attendance_status));
     }
 
     const summarize = (dateMap) => {

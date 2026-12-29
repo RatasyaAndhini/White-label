@@ -58,12 +58,68 @@ export default function PortalManageAccountsTab({
     { key: 'PARENT', label: t('tabDataParent'), icon: Users },
   ];
 
+  const normalizeTabRole = (rawRole) => {
+    const r = String(rawRole || '').trim().toUpperCase();
+    if (r === 'ADMIN' || r === 'ADMINISTRATOR') return 'ADMIN';
+    if (
+      r === 'TUTOR' ||
+      r === 'GURU' ||
+      r === 'TEACHER' ||
+      r === 'ASTOR' ||
+      r === 'ASISTEN_TUTOR' ||
+      r === 'FACILITATOR'
+    ) {
+      return 'TUTOR';
+    }
+    if (r === 'PARENT' || r === 'ORANG_TUA' || r === 'ORANG TUA') return 'PARENT';
+    return r;
+  };
+
+  const formatRoleBadge = (rawRole) => {
+    const r = String(rawRole || '').trim().toUpperCase();
+    if (r === 'ASTOR' || r === 'ASISTEN_TUTOR' || r === 'ASSISTANT_TUTOR') {
+      return 'ASTOR';
+    }
+    if (r === 'TUTOR' || r === 'GURU' || r === 'TEACHER' || r === 'FACILITATOR') {
+      return 'TUTOR';
+    }
+    return r || 'USER';
+  };
+
+  const normalizeDbRole = (rawRole) => {
+    const r = String(rawRole || '').trim().toUpperCase();
+    if (r === 'ADMIN' || r === 'ADMINISTRATOR') return 'ADMIN';
+    if (r === 'ASTOR' || r === 'ASISTEN_TUTOR' || r === 'ASSISTANT_TUTOR') {
+      return 'ASTOR';
+    }
+    if (r === 'TUTOR' || r === 'GURU' || r === 'TEACHER' || r === 'FACILITATOR') {
+      return 'TUTOR';
+    }
+    if (r === 'PARENT' || r === 'ORANG_TUA' || r === 'ORANG TUA') {
+      return 'PARENT';
+    }
+    return 'TUTOR';
+  };
+
+  const formatAccountSaveError = (errMsg = '') => {
+    if (String(errMsg).includes('school_accounts_role_check')) {
+      return isEn
+        ? 'Database role constraint needs an update to allow ASTOR. Please run the school_accounts_role_check SQL migration in Supabase SQL Editor.'
+        : 'Constraint role di Supabase perlu diperbarui agar menerima role ASTOR. Jalankan query ALTER TABLE school_accounts_role_check di Supabase SQL Editor.';
+    }
+    return errMsg || (isEn ? 'Failed to save account.' : 'Gagal menyimpan akun.');
+  };
+
   const filteredAccounts = useMemo(() => {
     return accounts.filter(
       (acc) =>
-        acc.role === activeSubTab &&
-        (acc.full_name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-          acc.email.toLowerCase().includes(searchQuery.toLowerCase()))
+        normalizeTabRole(acc.role) === activeSubTab &&
+        (String(acc.full_name || '')
+          .toLowerCase()
+          .includes(searchQuery.toLowerCase()) ||
+          String(acc.email || '')
+            .toLowerCase()
+            .includes(searchQuery.toLowerCase()))
     );
   }, [accounts, activeSubTab, searchQuery]);
 
@@ -83,7 +139,11 @@ export default function PortalManageAccountsTab({
     setFullName(acc.full_name);
     setEmail(acc.email);
     setPassword('');
-    setRole(acc.role);
+    const upper = String(acc.role || '').trim().toUpperCase();
+    if (upper === 'ASTOR' || upper === 'ASISTEN_TUTOR') setRole('ASTOR');
+    else if (upper === 'TUTOR' || upper === 'GURU' || upper === 'TEACHER') setRole('TUTOR');
+    else if (upper === 'PARENT' || upper === 'ORANG_TUA' || upper === 'ORANG TUA') setRole('PARENT');
+    else setRole('ADMIN');
     setAssignedClassId(acc.assigned_class_id || '');
     setFormError('');
     setShowModal(true);
@@ -111,7 +171,7 @@ export default function PortalManageAccountsTab({
     setFormError('');
 
     const formattedName = toTitleCase(fullName);
-    const cleanEmail = email.trim();
+    const cleanEmail = email.trim().toLowerCase();
 
     if (!formattedName) {
       setFormError(isEn ? 'Full name is required.' : 'Nama lengkap wajib diisi.');
@@ -153,38 +213,43 @@ export default function PortalManageAccountsTab({
           assigned_class_name: assignedClassName,
           created_at: new Date().toISOString(),
         });
-        setActiveSubTab(role);
+        setActiveSubTab(normalizeTabRole(role));
       }
       setShowModal(false);
       return;
     }
 
     if (editingAccount) {
-      // UPDATE account in school_accounts
+      const normalizedRoleValue = normalizeDbRole(role);
       const updatePayload = {
         full_name: formattedName,
         email: cleanEmail,
-        role,
-        assigned_class_id: role === 'ADMIN' ? null : assignedClassId || null,
+        role: normalizedRoleValue,
+        assigned_class_id:
+          normalizedRoleValue === 'ADMIN' ? null : assignedClassId || null,
         assigned_class_name: assignedClassName,
       };
 
-      const { data, error } = await supabase
-        .from('school_accounts')
-        .update(updatePayload)
-        .eq('id', editingAccount.id)
-        .select()
-        .single();
+      try {
+        const { data, error } = await supabase
+          .from('school_accounts')
+          .update(updatePayload)
+          .eq('id', editingAccount.id)
+          .select()
+          .single();
 
-      setSubmitting(false);
+        if (error) {
+          setFormError(formatAccountSaveError(error.message));
+          return;
+        }
 
-      if (error) {
-        setFormError(error.message);
-        return;
+        onAccountUpdated?.(data || { ...editingAccount, ...updatePayload });
+        setShowModal(false);
+      } catch (err) {
+        setFormError(formatAccountSaveError(err?.message));
+      } finally {
+        setSubmitting(false);
       }
-
-      onAccountUpdated(data || { ...editingAccount, ...updatePayload });
-      setShowModal(false);
       return;
     }
 
@@ -223,39 +288,48 @@ export default function PortalManageAccountsTab({
       authUserId = authData?.user?.id || null;
     }
 
+    const normalizedRoleValue = normalizeDbRole(role);
+
     const insertPayload = {
       project_id: projectId,
       auth_user_id: authUserId,
       full_name: formattedName,
       email: cleanEmail,
       password: isParentInvite ? '' : password,
-      role,
-      assigned_class_id: role === 'ADMIN' ? null : assignedClassId || null,
+      role: normalizedRoleValue,
+      assigned_class_id:
+        normalizedRoleValue === 'ADMIN' ? null : assignedClassId || null,
       assigned_class_name: assignedClassName,
     };
 
-    const { data: insertedAccount, error: insertError } = await supabase
-      .from('school_accounts')
-      .insert(insertPayload)
-      .select()
-      .single();
+    try {
+      const { data: insertedAccount, error: insertError } = await supabase
+        .from('school_accounts')
+        .insert(insertPayload)
+        .select()
+        .single();
 
-    setSubmitting(false);
+      if (insertError) {
+        setFormError(formatAccountSaveError(insertError.message));
+        return;
+      }
 
-    if (insertError) {
-      setFormError(insertError.message);
-      return;
+      if (isParentInvite) {
+        const url = buildActivationUrl(cleanEmail);
+        setGeneratedActivationUrl(url);
+        setGeneratedActivationEmail(cleanEmail);
+      }
+
+      if (insertedAccount) {
+        onAccountAdded?.(insertedAccount);
+      }
+      setActiveSubTab(normalizeTabRole(normalizedRoleValue));
+      setShowModal(false);
+    } catch (err) {
+      setFormError(formatAccountSaveError(err?.message));
+    } finally {
+      setSubmitting(false);
     }
-
-    if (isParentInvite) {
-      const url = buildActivationUrl(cleanEmail);
-      setGeneratedActivationUrl(url);
-      setGeneratedActivationEmail(cleanEmail);
-    }
-
-    onAccountAdded(insertedAccount);
-    setActiveSubTab(role);
-    setShowModal(false);
   };
 
   const handleDelete = async (accountId) => {
@@ -413,12 +487,14 @@ export default function PortalManageAccountsTab({
                   className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold shrink-0 ${
                     acc.role === 'PARENT' && !acc.password
                       ? 'bg-amber-50 border-amber-200 text-amber-700'
-                      : 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                      : formatRoleBadge(acc.role) === 'ASTOR'
+                        ? 'bg-sky-50 border-sky-200 text-sky-700'
+                        : 'bg-emerald-50 border-emerald-200 text-emerald-700'
                   }`}
                 >
                   {acc.role === 'PARENT' && !acc.password
                     ? t('pendingActivation')
-                    : acc.role}
+                    : formatRoleBadge(acc.role)}
                 </span>
               </div>
 
@@ -561,12 +637,13 @@ export default function PortalManageAccountsTab({
                 className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
               >
                 <option value="ADMIN">Admin</option>
-                <option value="TUTOR">Tutor / Guru</option>
+                <option value="TUTOR">Tutor</option>
+                <option value="ASTOR">Asisten Tutor (Astor)</option>
                 <option value="PARENT">Orang Tua (Parent)</option>
               </select>
             </div>
 
-            {(role === 'TUTOR' || role === 'PARENT') && (
+            {(role === 'TUTOR' || role === 'ASTOR' || role === 'PARENT') && (
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">
                   {t('assignedClassLabel')}
