@@ -100,9 +100,13 @@ CREATE TABLE IF NOT EXISTS public.student_observations (
   project_id UUID NOT NULL REFERENCES public.school_projects(id) ON DELETE CASCADE,
   student_id UUID NOT NULL REFERENCES public.students(id) ON DELETE CASCADE,
   observation_date DATE NOT NULL DEFAULT CURRENT_DATE,
+  session_number INTEGER NOT NULL DEFAULT 1,
+  meeting_label TEXT NOT NULL DEFAULT 'Pertemuan 1',
+  session_date DATE,
   mission_name TEXT NOT NULL DEFAULT 'Misi 1',
-  attendance_status TEXT NOT NULL DEFAULT 'Hadir' CHECK (attendance_status IN ('Hadir', 'Izin', 'Sakit', 'Alpha')),
+  attendance_status TEXT NOT NULL DEFAULT 'Hadir' CHECK (lower(trim(attendance_status)) IN ('present', 'hadir', 'sick', 'sakit', 'excused', 'izin', 'absent', 'alpha', 'alfa')),
   observation_notes TEXT NOT NULL DEFAULT '',
+  learning_objectives JSONB NOT NULL DEFAULT '[]'::jsonb,
   gdrive_photo_url TEXT DEFAULT '',
   is_published_to_parent BOOLEAN NOT NULL DEFAULT false,
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
@@ -110,6 +114,9 @@ CREATE TABLE IF NOT EXISTS public.student_observations (
 
 ALTER TABLE public.student_observations
   ADD COLUMN IF NOT EXISTS observation_date DATE NOT NULL DEFAULT CURRENT_DATE;
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_student_obs_unique_student_session
+  ON public.student_observations (project_id, student_id, session_number);
 
 -- Tabel curriculum_missions: unit misi kurikulum per kelas beserta embed PPT Canva & Video Google Drive
 CREATE TABLE IF NOT EXISTS public.curriculum_missions (

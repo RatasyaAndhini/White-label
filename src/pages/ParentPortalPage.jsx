@@ -29,6 +29,7 @@ import AttendanceDonutChart from '../components/AttendanceDonutChart';
 import LearningGardenVisual from '../components/portal/LearningGardenVisual';
 import PortalLearningJournalTab from '../components/portal/PortalLearningJournalTab';
 import PortalInfoCalendarTab from '../components/portal/PortalInfoCalendarTab';
+import { normalizeAttendanceStatus } from '../utils/attendance';
 
 function parseMissionNumber(missionName = 'Misi 1') {
   const match = String(missionName).match(/\d+/);
@@ -252,9 +253,10 @@ export default function ParentPortalPage({
     let excused = 0;
     let sick = 0;
     for (const o of childObservations) {
-      if (o.attendance_status === 'Hadir') present += 1;
-      else if (o.attendance_status === 'Izin') excused += 1;
-      else if (o.attendance_status === 'Sakit') sick += 1;
+      const st = normalizeAttendanceStatus(o?.attendance_status, '');
+      if (st === 'Hadir') present += 1;
+      else if (st === 'Izin') excused += 1;
+      else if (st === 'Sakit') sick += 1;
     }
     return { present, excused, sick };
   }, [childObservations]);

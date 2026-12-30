@@ -88,16 +88,24 @@ export default function SemesterAttendanceDonut({
       const d = String(r?.attendance_date || '').slice(0, 10);
       if (!d || !r?.status) continue;
       const sem = getSemesterFromDateStr(d);
-      bySem[sem].set(d, normalizeAttendanceStatus(r.status));
+      bySem[sem].set(`date:${d}`, normalizeAttendanceStatus(r.status));
     }
 
-    // 2. Dari student_observations (lebih baru / prioritas)
-    for (const o of observations ?? []) {
+    // 2. Dari student_observations (urutkan dari terlama ke terbaru, dedup per pertemuan unik)
+    const sortedObs = [...(observations ?? [])].sort(
+      (a, b) =>
+        new Date(a?.updated_at || a?.observation_date || 0).getTime() -
+        new Date(b?.updated_at || b?.observation_date || 0).getTime()
+    );
+    for (const o of sortedObs) {
       if (studentId && o?.student_id !== studentId) continue;
       const d = getObservationDateString(o);
       if (!d || !o?.attendance_status) continue;
       const sem = resolveSemesterForObs(o);
-      bySem[sem].set(d, normalizeAttendanceStatus(o.attendance_status));
+      const sessionKey = o?.session_number
+        ? `session:${o.session_number}`
+        : `date:${d}`;
+      bySem[sem].set(sessionKey, normalizeAttendanceStatus(o.attendance_status));
     }
 
     const summarize = (dateMap) => {

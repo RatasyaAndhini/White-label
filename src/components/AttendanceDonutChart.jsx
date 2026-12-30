@@ -1,3 +1,5 @@
+import { useLanguage } from '../context/LanguageContext';
+
 export default function AttendanceDonutChart({
   present = 0,
   excused = 0,
@@ -6,6 +8,7 @@ export default function AttendanceDonutChart({
   size = 116,
   label = 'Attendance',
 }) {
+  const { t } = useLanguage();
   const total = present + excused + sick + absent;
   const radius = 40;
   const circumference = 2 * Math.PI * radius;
@@ -13,10 +16,12 @@ export default function AttendanceDonutChart({
   const presentPct = total > 0 ? (present / total) * 100 : 0;
   const excusedPct = total > 0 ? (excused / total) * 100 : 0;
   const sickPct = total > 0 ? (sick / total) * 100 : 0;
+  const absentPct = total > 0 ? (absent / total) * 100 : 0;
 
   const presentLen = (presentPct / 100) * circumference;
   const excusedLen = (excusedPct / 100) * circumference;
   const sickLen = (sickPct / 100) * circumference;
+  const absentLen = (absentPct / 100) * circumference;
 
   return (
     <div className="flex items-center gap-4">
@@ -50,9 +55,9 @@ export default function AttendanceDonutChart({
                 cy="50"
                 r={radius}
                 fill="transparent"
-                stroke="#f59e0b"
+                stroke="#0284c7"
                 strokeWidth="12"
-                strokeDasharray={`${excusedLen} ${circumference}`}
+                strokeDasharray={`${sickLen} ${circumference}`}
                 strokeDashoffset={-presentLen}
               />
               <circle
@@ -60,10 +65,20 @@ export default function AttendanceDonutChart({
                 cy="50"
                 r={radius}
                 fill="transparent"
-                stroke="#ef4444"
+                stroke="#f59e0b"
                 strokeWidth="12"
-                strokeDasharray={`${sickLen} ${circumference}`}
-                strokeDashoffset={-(presentLen + excusedLen)}
+                strokeDasharray={`${excusedLen} ${circumference}`}
+                strokeDashoffset={-(presentLen + sickLen)}
+              />
+              <circle
+                cx="50"
+                cy="50"
+                r={radius}
+                fill="transparent"
+                stroke="#e11d48"
+                strokeWidth="12"
+                strokeDasharray={`${absentLen} ${circumference}`}
+                strokeDashoffset={-(presentLen + sickLen + excusedLen)}
               />
             </>
           )}
@@ -78,26 +93,33 @@ export default function AttendanceDonutChart({
         </div>
       </div>
 
-      <div className="space-y-1.5 text-xs">
+      <div className="space-y-1 text-xs">
         <div className="flex items-center gap-2">
           <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 shrink-0" />
-          <span className="text-slate-600">Present:</span>
+          <span className="text-slate-600">{t('statusHadir')}:</span>
           <span className="font-semibold text-slate-900">
             {present} ({Math.round(presentPct)}%)
           </span>
         </div>
         <div className="flex items-center gap-2">
+          <span className="w-2.5 h-2.5 rounded-full bg-sky-600 shrink-0" />
+          <span className="text-slate-600">{t('statusSakit')}:</span>
+          <span className="font-semibold text-slate-900">
+            {sick} ({Math.round(sickPct)}%)
+          </span>
+        </div>
+        <div className="flex items-center gap-2">
           <span className="w-2.5 h-2.5 rounded-full bg-amber-500 shrink-0" />
-          <span className="text-slate-600">Excused:</span>
+          <span className="text-slate-600">{t('statusIzin')}:</span>
           <span className="font-semibold text-slate-900">
             {excused} ({Math.round(excusedPct)}%)
           </span>
         </div>
         <div className="flex items-center gap-2">
-          <span className="w-2.5 h-2.5 rounded-full bg-rose-500 shrink-0" />
-          <span className="text-slate-600">Sick:</span>
+          <span className="w-2.5 h-2.5 rounded-full bg-rose-600 shrink-0" />
+          <span className="text-slate-600">{t('statusAlpha')}:</span>
           <span className="font-semibold text-slate-900">
-            {sick} ({Math.round(sickPct)}%)
+            {absent} ({Math.round(absentPct)}%)
           </span>
         </div>
       </div>

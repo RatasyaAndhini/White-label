@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
+  BookOpen,
+  Calendar,
   CheckCircle2,
   ClipboardCheck,
   Clock,
@@ -9,6 +11,7 @@ import {
   FolderOpen,
   Link2,
   Loader2,
+  Lock,
   Plus,
   Search,
   Trash2,
@@ -36,7 +39,11 @@ import {
 import { formatTitleCaseInput, toTitleCase } from '../../utils/text';
 import { getSemesterStyle } from '../../utils/classColor';
 import { validateEmail } from '../../utils/validation';
-import { normalizeAttendanceStatus } from '../../utils/attendance';
+import {
+  getLockedAttendanceSummary,
+  isDefaultAttendanceNote,
+  normalizeAttendanceStatus,
+} from '../../utils/attendance';
 import AttendanceDonutChart from '../AttendanceDonutChart';
 import SemesterAttendanceDonut from '../SemesterAttendanceDonut';
 import PasswordInput from '../PasswordInput';
@@ -72,6 +79,37 @@ export default function PortalObservationTab({
   const [searchQuery, setSearchQuery] = useState('');
   const [quickSavingId, setQuickSavingId] = useState(null);
   const [quickError, setQuickError] = useState('');
+  const [inlineNotes, setInlineNotes] = useState({});
+
+  // Meeting-based attendance state (Pertemuan 1, Pertemuan 2, ...)
+  const [customMeetings, setCustomMeetings] = useState(() => {
+    if (!projectId || projectId === 'preview-project') return [];
+    try {
+      const raw = localStorage.getItem(`obs_meetings_${projectId}`);
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  });
+  const [activeSessionNumber, setActiveSessionNumber] = useState(() => {
+    if (!projectId || projectId === 'preview-project') return 1;
+    try {
+      const saved = Number(
+        localStorage.getItem(`obs_active_meeting_${projectId}`)
+      );
+      return saved > 0 ? saved : 1;
+    } catch {
+      return 1;
+    }
+  });
+  const [showNewMeetingModal, setShowNewMeetingModal] = useState(false);
+  const [newMeetingLabel, setNewMeetingLabel] = useState('');
+  const [newMeetingDate, setNewMeetingDate] = useState(() =>
+    getLocalDateString()
+  );
+  const [newMeetingTopic, setNewMeetingTopic] = useState('');
+  const [newMeetingManualMode, setNewMeetingManualMode] = useState(false);
 
   const [observeStudent, setObserveStudent] = useState(null);
   const [previewStudent, setPreviewStudent] = useState(null);
@@ -90,6 +128,7 @@ export default function PortalObservationTab({
   // Observe form
   const [attendanceStatus, setAttendanceStatus] = useState('Hadir');
   const [missionName, setMissionName] = useState('Misi 1');
+  const [obsLearningObjectives, setObsLearningObjectives] = useState(['']);
   const [observationNotes, setObservationNotes] = useState('');
   const [gdriveUrl, setGdriveUrl] = useState('');
   const [isPublished, setIsPublished] = useState(false);
@@ -105,11 +144,148 @@ export default function PortalObservationTab({
   const todayStr = getLocalDateString();
   const workday = isWorkday();
 
-  // Observasi khusus HARI INI (reset otomatis setiap hari baru Senin-Jumat)
+  // Persist customMeetings & activeSessionNumber per project
+  useEffect(() => {
+    if (!projectId || projectId === 'preview-project' || isPreview) return;
+    try {
+      localStorage.setItem(
+        `obs_meetings_${projectId}`,
+        JSON.stringify(customMeetings)
+      );
+    } catch {
+      // ignore storage errors
+    }
+  }, [projectId, customMeetings, isPreview]);
+
+  useEffect(() => {
+    if (!projectId || projectId === 'preview-project' || isPreview) return;
+    try {
+      localStorage.setItem(
+        `obs_active_meeting_${projectId}`,
+        String(activeSessionNumber)
+      );
+    } catch {
+      // ignore storage errors
+    }
+  }, [projectId, activeSessionNumber, isPreview]);
+
+  const getObsSessionNumber = (obs) => {
+    if (obs?.session_number) return Number(obs.session_number);
+    if (projectId && obs?.id) {
+      try {
+        const raw = localStorage.getItem(`obs_meeting_map_${projectId}`);
+        const map = raw ? JSON.parse(raw) : {};
+        if (map[obs.id]) return Number(map[obs.id]);
+      } catch {
+        // ignore
+      }
+    }
+    return 1;
+  };
+
+  // Daftar semua pertemuan (dari DB observations + customMeetings)
+  const meetingsList = useMemo(() => {
+    const byNum = new Map();
+    byNum.set(1, {
+      session_number: 1,
+      meeting_label: isEn ? 'Meeting 1' : 'Pertemuan 1',
+      session_date: todayStr,
+      topic: '',
+    });
+
+    for (const cm of customMeetings) {
+      const num = Number(cm?.session_number);
+      if (!num) continue;
+      byNum.set(num, {
+        session_number: num,
+        meeting_label:
+          cm.meeting_label || (isEn ? `Meeting ${num}` : `Pertemuan ${num}`),
+        session_date: cm.session_date || todayStr,
+        topic: cm.topic || '',
+      });
+    }
+
+    for (const obs of observations ?? []) {
+      const num = getObsSessionNumber(obs);
+      if (!byNum.has(num)) {
+        byNum.set(num, {
+          session_number: num,
+          meeting_label:
+            obs.meeting_label || (isEn ? `Meeting ${num}` : `Pertemuan ${num}`),
+          session_date:
+            obs.session_date || getObservationDateString(obs) || todayStr,
+          topic: obs.mission_name || '',
+        });
+      } else if (!byNum.get(num)?.topic && obs.mission_name) {
+        const hasCustomEntry = customMeetings.some(
+          (cm) => Number(cm?.session_number) === num
+        );
+        if (!hasCustomEntry) {
+          byNum.set(num, {
+            ...byNum.get(num),
+            topic: obs.mission_name,
+          });
+        }
+      }
+    }
+
+    return Array.from(byNum.values()).sort(
+      (a, b) => a.session_number - b.session_number
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [observations, customMeetings, isEn, todayStr, projectId]);
+
+  const activeMeeting = useMemo(
+    () =>
+      meetingsList.find((m) => m.session_number === activeSessionNumber) ||
+      meetingsList[0],
+    [meetingsList, activeSessionNumber]
+  );
+
+  // Daftar opsi Nama Misi dari Kurikulum (difilter sesuai kelas aktif bila ada, dengan fallback aman)
+  const meetingMissionOptions = useMemo(() => {
+    const allMissions = Array.isArray(missions) ? missions : [];
+    let scoped = allMissions;
+    if (selectedClass && selectedClass !== 'ALL') {
+      const matchedClass = (classes ?? []).find(
+        (c) => c.class_name === selectedClass
+      );
+      if (matchedClass?.id) {
+        const classSpecific = allMissions.filter(
+          (m) => String(m.class_id || '') === String(matchedClass.id)
+        );
+        if (classSpecific.length > 0) {
+          scoped = classSpecific;
+        } else {
+          const globalMissions = allMissions.filter((m) => !m.class_id);
+          scoped = globalMissions.length > 0 ? globalMissions : allMissions;
+        }
+      }
+    }
+
+    const seen = new Set();
+    const options = [];
+    for (const m of scoped) {
+      const value = formatMissionLabel(m);
+      if (!value || seen.has(value)) continue;
+      seen.add(value);
+      const num = String(m.mission_number || '').trim();
+      const title = String(m.title || '').trim();
+      const cleanDisplay = num && title ? `${num} — ${title}` : value;
+      options.push({
+        id: m.id || value,
+        value,
+        display: cleanDisplay,
+      });
+    }
+    return options;
+  }, [missions, classes, selectedClass]);
+
+  // Observasi khusus pada PERTEMUAN AKTIF (tersimpan permanen per pertemuan)
   const todayObservationByStudent = useMemo(() => {
     const map = {};
-    for (const obs of observations) {
-      if (getObservationDateString(obs) !== todayStr) continue;
+    for (const obs of observations ?? []) {
+      if (getObsSessionNumber(obs) !== activeSessionNumber) continue;
       const existing = map[obs.student_id];
       if (
         !existing ||
@@ -120,7 +296,8 @@ export default function PortalObservationTab({
       }
     }
     return map;
-  }, [observations, todayStr]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [observations, activeSessionNumber, projectId]);
 
   // Observasi terakhir (untuk referensi misi/riwayat sebelumnya)
   const latestObservationByStudent = useMemo(() => {
@@ -158,6 +335,7 @@ export default function PortalObservationTab({
         value,
         display: cleanDisplay,
         semester: sem,
+        mission: m,
       };
     });
   }, [observeStudent, classes, missions]);
@@ -169,6 +347,48 @@ export default function PortalObservationTab({
     return matched?.semester || '';
   }, [missionOptionsForStudent, missionName]);
 
+  const selectedMissionBuiltInObjectives = useMemo(() => {
+    const matched = missionOptionsForStudent.find(
+      (opt) => opt.value === missionName
+    );
+    const m = matched?.mission;
+    if (!m) return [];
+    if (Array.isArray(m.learning_objectives) && m.learning_objectives.length > 0) {
+      return m.learning_objectives
+        .map((item) => String(item || '').trim())
+        .filter(Boolean);
+    }
+    const desc = String(m.description || '').trim();
+    if (!desc) return [];
+    return desc
+      .split(/\r?\n/)
+      .map((line) => line.replace(/^[-•*\d.)\s]+/, '').trim())
+      .filter(Boolean);
+  }, [missionOptionsForStudent, missionName]);
+
+  const getObsLearningObjectives = (obs) => {
+    if (
+      Array.isArray(obs?.learning_objectives) &&
+      obs.learning_objectives.length > 0
+    ) {
+      return obs.learning_objectives
+        .map((item) => String(item || '').trim())
+        .filter(Boolean);
+    }
+    if (projectId && obs?.id) {
+      try {
+        const raw = localStorage.getItem(`obs_lo_map_${projectId}`);
+        const map = raw ? JSON.parse(raw) : {};
+        if (Array.isArray(map[obs.id]) && map[obs.id].length > 0) {
+          return map[obs.id];
+        }
+      } catch {
+        // ignore
+      }
+    }
+    return [];
+  };
+
   const openObserveModal = (student, presetMissionLabel = null) => {
     const todayObs = todayObservationByStudent[student.id];
     const latestObs = latestObservationByStudent[student.id];
@@ -178,6 +398,7 @@ export default function PortalObservationTab({
 
     const chosenMission =
       presetMissionLabel ||
+      activeMeeting?.topic ||
       todayObs?.mission_name ||
       latestObs?.mission_name ||
       defaultMission;
@@ -191,11 +412,19 @@ export default function PortalObservationTab({
         )
       : todayObs;
 
+    const initialStatus = normalizeAttendanceStatus(
+      existingForMission?.attendance_status || 'Hadir'
+    );
+    const rawNotes = existingForMission?.observation_notes || '';
+    const initialNotes = isDefaultAttendanceNote(rawNotes) ? '' : rawNotes;
+    const existingObjs = getObsLearningObjectives(existingForMission);
+
     setObsError('');
     setObserveStudent(student);
-    setAttendanceStatus(existingForMission?.attendance_status || 'Hadir');
+    setAttendanceStatus(initialStatus);
     setMissionName(chosenMission);
-    setObservationNotes(existingForMission?.observation_notes || '');
+    setObsLearningObjectives(existingObjs.length > 0 ? existingObjs : ['']);
+    setObservationNotes(initialNotes);
     setGdriveUrl(existingForMission?.gdrive_photo_url || '');
     setIsPublished(Boolean(existingForMission?.is_published_to_parent));
   };
@@ -219,7 +448,149 @@ export default function PortalObservationTab({
     });
   }, [classStudents, searchQuery]);
 
-  const handleQuickAttendance = async (student, newStatus) => {
+  const formatObservationSaveError = (errObj) => {
+    const code = errObj?.code ? `[${errObj.code}] ` : '';
+    const msg = errObj?.message || String(errObj || '');
+    if (
+      errObj?.code === '23514' ||
+      msg.includes('student_observations_attendance_status_check')
+    ) {
+      return isEn
+        ? `${code}${msg} — Run fix_student_observations_attendance_status_check.sql once in Supabase SQL Editor.`
+        : `${code}${msg} — Jalankan query fix_student_observations_attendance_status_check.sql sekali di Supabase SQL Editor.`;
+    }
+    return (
+      `${code}${msg}`.trim() ||
+      (isEn ? 'Failed to save attendance.' : 'Gagal menyimpan status absensi.')
+    );
+  };
+
+  // Helper simpan student_observations dengan retry fallback aman (23514 Alpha & kolom sesi opsional)
+  const saveObservationWithRetry = async ({ existingId, payload }) => {
+    const statusCandidates =
+      payload.attendance_status === 'Alpha'
+        ? ['Alpha', 'absent', 'alpha']
+        : [payload.attendance_status];
+
+    const buildAttempt = (candidateStatus, includeOptionalCols) => {
+      const base = {
+        ...payload,
+        attendance_status: candidateStatus,
+      };
+      if (!includeOptionalCols) {
+        delete base.session_number;
+        delete base.meeting_label;
+        delete base.session_date;
+        delete base.learning_objectives;
+      }
+      return base;
+    };
+
+    let lastError = null;
+    let includeOptionalCols = true;
+
+    for (const candidateStatus of statusCandidates) {
+      let attemptPayload = buildAttempt(candidateStatus, includeOptionalCols);
+      let res = await (existingId
+        ? supabase
+            .from('student_observations')
+            .update(attemptPayload)
+            .eq('id', existingId)
+            .select()
+            .single()
+        : includeOptionalCols
+          ? supabase
+              .from('student_observations')
+              .upsert(attemptPayload, {
+                onConflict: 'project_id,student_id,session_number',
+              })
+              .select()
+              .single()
+          : supabase
+              .from('student_observations')
+              .insert(attemptPayload)
+              .select()
+              .single());
+
+      // Fallback jika unique constraint belum ada di DB (42P10) -> insert biasa
+      if (!existingId && res.error && res.error.code === '42P10') {
+        res = await supabase
+          .from('student_observations')
+          .insert(attemptPayload)
+          .select()
+          .single();
+      }
+
+      // Fallback jika kolom session_number / meeting_label / learning_objectives belum ada di DB (42703 / PGRST204)
+      if (
+        res.error &&
+        includeOptionalCols &&
+        (res.error.code === '42703' ||
+          res.error.code === 'PGRST204' ||
+          String(res.error.message || '').includes('session_number') ||
+          String(res.error.message || '').includes('meeting_label') ||
+          String(res.error.message || '').includes('learning_objectives'))
+      ) {
+        includeOptionalCols = false;
+        attemptPayload = buildAttempt(candidateStatus, false);
+        res = await (existingId
+          ? supabase
+              .from('student_observations')
+              .update(attemptPayload)
+              .eq('id', existingId)
+              .select()
+              .single()
+          : supabase
+              .from('student_observations')
+              .insert(attemptPayload)
+              .select()
+              .single());
+      }
+
+      if (!res.error) {
+        const saved = res.data || { ...attemptPayload, id: existingId };
+        if (saved?.id && projectId && !isPreview) {
+          try {
+            const raw = localStorage.getItem(`obs_meeting_map_${projectId}`);
+            const map = raw ? JSON.parse(raw) : {};
+            map[saved.id] = payload.session_number || activeSessionNumber;
+            localStorage.setItem(
+              `obs_meeting_map_${projectId}`,
+              JSON.stringify(map)
+            );
+            if (Array.isArray(payload.learning_objectives)) {
+              const rawLo = localStorage.getItem(`obs_lo_map_${projectId}`);
+              const loMap = rawLo ? JSON.parse(rawLo) : {};
+              loMap[saved.id] = payload.learning_objectives;
+              localStorage.setItem(
+                `obs_lo_map_${projectId}`,
+                JSON.stringify(loMap)
+              );
+            }
+          } catch {
+            // ignore
+          }
+        }
+        return {
+          data: {
+            ...saved,
+            ...(Array.isArray(payload.learning_objectives)
+              ? { learning_objectives: payload.learning_objectives }
+              : {}),
+          },
+          error: null,
+        };
+      }
+
+      lastError = res.error;
+      if (res.error.code !== '23514') {
+        break;
+      }
+    }
+    return { data: null, error: lastError };
+  };
+
+  const handleQuickAttendance = async (student, newStatus, customNote = null) => {
     if (!student?.id || quickSavingId) return;
     setQuickError('');
     setQuickSavingId(`${student.id}-${newStatus}`);
@@ -230,19 +601,32 @@ export default function PortalObservationTab({
       student
     );
     const defaultMission =
+      activeMeeting?.topic ||
       todayObs?.mission_name ||
       (studentMissions.length > 0
         ? formatMissionLabel(studentMissions[0])
         : 'Misi 1');
 
     const canonicalStatus = normalizeAttendanceStatus(newStatus);
+    const existingObsNote = todayObs?.observation_notes ?? '';
+    const finalNote =
+      customNote !== null
+        ? customNote
+        : isDefaultAttendanceNote(existingObsNote)
+          ? ''
+          : existingObsNote;
+
     const payload = {
       project_id: projectId,
       student_id: student.id,
-      observation_date: todayStr,
+      observation_date: activeMeeting?.session_date || todayStr,
+      session_number: activeSessionNumber,
+      meeting_label:
+        activeMeeting?.meeting_label || `Pertemuan ${activeSessionNumber}`,
+      session_date: activeMeeting?.session_date || todayStr,
       attendance_status: canonicalStatus,
       mission_name: defaultMission,
-      observation_notes: todayObs?.observation_notes ?? '',
+      observation_notes: finalNote,
       gdrive_photo_url: todayObs?.gdrive_photo_url ?? '',
       is_published_to_parent: Boolean(todayObs?.is_published_to_parent),
       updated_at: new Date().toISOString(),
@@ -254,76 +638,104 @@ export default function PortalObservationTab({
           ...payload,
           id: todayObs?.id || `local-obs-${Date.now()}`,
         };
+        setInlineNotes((prev) => ({ ...prev, [student.id]: finalNote }));
         await onObservationSaved?.(localSaved);
         return;
       }
 
-      if (todayObs?.id && !String(todayObs.id).startsWith('local-')) {
-        const { data, error } = await supabase
-          .from('student_observations')
-          .update(payload)
-          .eq('id', todayObs.id)
-          .select()
-          .single();
+      const existingId =
+        todayObs?.id && !String(todayObs.id).startsWith('local-')
+          ? todayObs.id
+          : null;
+      const { data, error } = await saveObservationWithRetry({
+        existingId,
+        payload,
+      });
 
-        if (error) {
-          setQuickError(
-            error.message ||
-              (isEn
-                ? 'Failed to update attendance.'
-                : 'Gagal memperbarui status absensi.')
-          );
-          return;
-        }
-        await onObservationSaved?.(data || { ...payload, id: todayObs.id });
-      } else {
-        const { data, error } = await supabase
-          .from('student_observations')
-          .insert(payload)
-          .select()
-          .single();
-
-        if (error) {
-          setQuickError(
-            error.message ||
-              (isEn
-                ? 'Failed to save attendance.'
-                : 'Gagal menyimpan status absensi.')
-          );
-          return;
-        }
-        await onObservationSaved?.(
-          data || { ...payload, id: `local-obs-${Date.now()}` }
-        );
+      if (error) {
+        setQuickError(formatObservationSaveError(error));
+        return;
       }
-    } catch (err) {
-      setQuickError(
-        err?.message ||
-          (isEn
-            ? 'An error occurred while saving attendance.'
-            : 'Terjadi kesalahan saat menyimpan absensi.')
+      setInlineNotes((prev) => ({ ...prev, [student.id]: finalNote }));
+      await onObservationSaved?.(
+        data || { ...payload, id: existingId || `local-obs-${Date.now()}` }
       );
+    } catch (err) {
+      setQuickError(formatObservationSaveError(err));
     } finally {
       setQuickSavingId(null);
     }
   };
 
+  const handleCreateNewMeeting = (e) => {
+    e.preventDefault();
+    const maxNum = meetingsList.reduce(
+      (max, m) => Math.max(max, Number(m.session_number) || 0),
+      0
+    );
+    const nextNum = maxNum + 1;
+    const label =
+      newMeetingLabel.trim() ||
+      (isEn ? `Meeting ${nextNum}` : `Pertemuan ${nextNum}`);
+    const newM = {
+      session_number: nextNum,
+      meeting_label: label,
+      session_date: newMeetingDate || todayStr,
+      topic: newMeetingTopic.trim(),
+    };
+    setCustomMeetings((prev) => [...prev, newM]);
+    setActiveSessionNumber(nextNum);
+    setNewMeetingLabel('');
+    setNewMeetingTopic('');
+    setNewMeetingManualMode(false);
+    setShowNewMeetingModal(false);
+  };
+
+  const hasValidAttendance = (obs) =>
+    Boolean(obs && normalizeAttendanceStatus(obs?.attendance_status, '') !== '');
+
+  const hasCompletedObservation = (obs) => {
+    if (!obs) return false;
+    const notes = String(obs?.observation_notes ?? '').trim();
+    const hasCustomNotes = Boolean(notes) && !isDefaultAttendanceNote(notes);
+    const hasObjectives = getObsLearningObjectives(obs).length > 0;
+    const hasGdrive = Boolean(String(obs?.gdrive_photo_url ?? '').trim());
+    const isPublished = Boolean(obs?.is_published_to_parent);
+    return hasCustomNotes || hasObjectives || hasGdrive || isPublished;
+  };
+
+  const isStudentOnTarget = (obs) =>
+    hasValidAttendance(obs) && hasCompletedObservation(obs);
+
   const notesLoggedCount = classStudents.filter((s) =>
-    Boolean(todayObservationByStudent[s.id]?.observation_notes?.trim())
+    hasCompletedObservation(todayObservationByStudent[s.id])
   ).length;
   const needObsCount = classStudents.length - notesLoggedCount;
+
+  const onTargetStudents = useMemo(
+    () =>
+      filteredStudents.filter((student) =>
+        isStudentOnTarget(todayObservationByStudent[student.id])
+      ),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [filteredStudents, todayObservationByStudent, projectId]
+  );
 
   const attendanceCounts = useMemo(() => {
     let present = 0;
     let excused = 0;
     let sick = 0;
+    let absent = 0;
     for (const s of classStudents) {
-      const status = todayObservationByStudent[s.id]?.attendance_status;
+      const raw = todayObservationByStudent[s.id]?.attendance_status;
+      if (!raw) continue;
+      const status = normalizeAttendanceStatus(raw, '');
       if (status === 'Hadir') present += 1;
       else if (status === 'Izin') excused += 1;
       else if (status === 'Sakit') sick += 1;
+      else if (status === 'Alpha') absent += 1;
     }
-    return { present, excused, sick };
+    return { present, excused, sick, absent };
   }, [classStudents, todayObservationByStudent]);
 
   const handleSaveObservation = async (e) => {
@@ -340,56 +752,68 @@ export default function PortalObservationTab({
 
     setSavingObs(true);
     const existingToday = todayObservationByStudent[observeStudent.id];
+    const cleanedObjectives = obsLearningObjectives
+      .map((item) => String(item || '').trim())
+      .filter(Boolean);
     const payload = {
       project_id: projectId,
       student_id: observeStudent.id,
-      observation_date: todayStr,
+      observation_date: activeMeeting?.session_date || todayStr,
+      session_number: activeSessionNumber,
+      meeting_label:
+        activeMeeting?.meeting_label || `Pertemuan ${activeSessionNumber}`,
+      session_date: activeMeeting?.session_date || todayStr,
       mission_name: missionName,
-      attendance_status: attendanceStatus,
+      attendance_status: normalizeAttendanceStatus(attendanceStatus),
+      learning_objectives: cleanedObjectives,
       observation_notes: observationNotes.trim(),
       gdrive_photo_url: gdriveUrl.trim(),
       is_published_to_parent: isPublished,
     };
 
-    let savedRecord = null;
-    if (!isPreview && existingToday && !String(existingToday.id).startsWith('local-')) {
-      const { data, error } = await supabase
-        .from('student_observations')
-        .update(payload)
-        .eq('id', existingToday.id)
-        .select()
-        .single();
-      if (!error && data) savedRecord = data;
-    } else if (!isPreview && !String(observeStudent.id).startsWith('local-')) {
-      const { data, error } = await supabase
-        .from('student_observations')
-        .insert(payload)
-        .select()
-        .single();
-      if (!error && data) savedRecord = data;
-    }
-
-    if (!savedRecord) {
-      savedRecord = {
-        ...payload,
-        id: existingToday?.id || `local-obs-${Date.now()}`,
-        updated_at: new Date().toISOString(),
-      };
-    }
-
-    setSavingObs(false);
-    if (selectedMissionSemester && savedRecord?.id) {
-      try {
-        localStorage.setItem(
-          `obs_sem_${projectId}_${savedRecord.id}`,
-          selectedMissionSemester
-        );
-      } catch {
-        // ignore storage errors
+    try {
+      let savedRecord = null;
+      if (!isPreview && !String(observeStudent.id).startsWith('local-')) {
+        const existingId =
+          existingToday?.id && !String(existingToday.id).startsWith('local-')
+            ? existingToday.id
+            : null;
+        const { data, error } = await saveObservationWithRetry({
+          existingId,
+          payload,
+        });
+        if (error) {
+          setObsError(formatObservationSaveError(error));
+          return;
+        }
+        savedRecord = data;
       }
+
+      if (!savedRecord) {
+        savedRecord = {
+          ...payload,
+          id: existingToday?.id || `local-obs-${Date.now()}`,
+          updated_at: new Date().toISOString(),
+        };
+      }
+
+      if (selectedMissionSemester && savedRecord?.id) {
+        try {
+          localStorage.setItem(
+            `obs_sem_${projectId}_${savedRecord.id}`,
+            selectedMissionSemester
+          );
+        } catch {
+          // ignore storage errors
+        }
+      }
+      onObservationSaved?.(savedRecord);
+      setObserveStudent(null);
+    } catch (err) {
+      setObsError(err?.message || 'Terjadi kesalahan saat menyimpan observasi.');
+    } finally {
+      setSavingObs(false);
     }
-    onObservationSaved(savedRecord);
-    setObserveStudent(null);
   };
 
   // Relasi Wajib: Tambah Anak otomatis Buat Akun Orang Tua + Mapping parent_student
@@ -606,6 +1030,7 @@ export default function PortalObservationTab({
             present={attendanceCounts.present}
             excused={attendanceCounts.excused}
             sick={attendanceCounts.sick}
+            absent={attendanceCounts.absent}
             size={96}
             label={t('attendanceLabel')}
           />
@@ -628,13 +1053,73 @@ export default function PortalObservationTab({
         </div>
       )}
 
+      {/* Pemilih Pertemuan (Berbasis Pertemuan / Tersimpan Permanen) */}
+      <div className="rounded-2xl border border-slate-200 bg-white p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex items-center gap-2">
+            <Calendar className="w-4 h-4 text-indigo-600 shrink-0" />
+            <span className="text-xs font-bold text-slate-800">
+              {t('meetingSelectorLabel')}:
+            </span>
+          </div>
+          <select
+            value={activeSessionNumber}
+            onChange={(e) => {
+              setActiveSessionNumber(Number(e.target.value));
+              setInlineNotes({});
+            }}
+            className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-800 focus:bg-white focus:border-indigo-500 focus:outline-none"
+          >
+            {meetingsList.map((m) => (
+              <option key={m.session_number} value={m.session_number}>
+                {m.meeting_label}
+                {m.session_date ? ` • ${m.session_date}` : ''}
+                {m.topic ? ` (${m.topic})` : ''}
+              </option>
+            ))}
+          </select>
+          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700">
+            <CheckCircle2 className="w-3 h-3" />
+            {t('meetingSavedBadge')} ({Object.keys(todayObservationByStudent).length}/{classStudents.length})
+          </span>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => {
+            const nextNum =
+              meetingsList.reduce(
+                (max, m) => Math.max(max, Number(m.session_number) || 0),
+                0
+              ) + 1;
+            setNewMeetingLabel(
+              isEn ? `Meeting ${nextNum}` : `Pertemuan ${nextNum}`
+            );
+            setNewMeetingDate(todayStr);
+            setNewMeetingTopic('');
+            setNewMeetingManualMode(false);
+            setShowNewMeetingModal(true);
+          }}
+          className="btn-tactile inline-flex items-center justify-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-3.5 py-2 text-xs font-semibold text-indigo-700 hover:bg-indigo-100 shrink-0"
+        >
+          <Plus className="w-3.5 h-3.5" />
+          {t('newMeetingBtn').replace(/^\+\s*/, '')}
+        </button>
+      </div>
+
       {/* Mode Switcher & Search Bar */}
       <div className="rounded-2xl border border-slate-200 bg-white p-4 flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
           {[
             { key: 'ATTENDANCE', label: t('modeAttendance') },
             { key: 'OBSERVATION', label: t('modeObservation') },
-            { key: 'TARGET', label: t('modeOnTarget') },
+            {
+              key: 'TARGET',
+              label:
+                onTargetStudents.length > 0
+                  ? `${t('modeOnTarget')} (${onTargetStudents.length})`
+                  : t('modeOnTarget'),
+            },
           ].map((m) => (
             <button
               key={m.key}
@@ -695,9 +1180,17 @@ export default function PortalObservationTab({
         <div className="rounded-2xl border border-slate-200 bg-white overflow-hidden shadow-xs">
           <div className="px-5 py-3.5 border-b border-slate-100 bg-slate-50/70 flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h3 className="text-sm font-bold text-slate-900">
-                {t('modeAttendance')} — {todayStr}
-              </h3>
+              <div className="flex flex-wrap items-center gap-2">
+                <h3 className="text-sm font-bold text-slate-900">
+                  {t('modeAttendance')} — {activeMeeting?.meeting_label || (isEn ? `Meeting ${activeSessionNumber}` : `Pertemuan ${activeSessionNumber}`)} ({activeMeeting?.session_date || todayStr})
+                </h3>
+                {activeMeeting?.topic && (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-violet-50 border border-violet-200 px-2.5 py-0.5 text-[11px] font-semibold text-violet-700">
+                    <BookOpen className="w-3 h-3" />
+                    {activeMeeting.topic}
+                  </span>
+                )}
+              </div>
               <p className="text-xs text-slate-500">
                 {isEn
                   ? 'Fast daily check-in per student. Click any status badge to save immediately.'
@@ -712,60 +1205,110 @@ export default function PortalObservationTab({
             {filteredStudents.map((student) => {
               const obs = todayObservationByStudent[student.id];
               const currentStatus = obs?.attendance_status || '';
+              const isLocked = hasValidAttendance(obs);
+              const currentNote =
+                inlineNotes[student.id] ?? obs?.observation_notes ?? '';
               return (
                 <div
                   key={student.id}
-                  className="px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-slate-50/60 transition-colors"
+                  className="px-5 py-3.5 space-y-2.5 hover:bg-slate-50/60 transition-colors"
                 >
-                  <div className="flex items-center gap-3 min-w-0">
-                    <div
-                      className="w-9 h-9 rounded-full flex items-center justify-center text-white text-xs font-bold shrink-0"
-                      style={{ backgroundColor: themeColor }}
-                    >
-                      {(student?.student_name || '?').charAt(0).toUpperCase()}
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div
+                        className="w-9 h-9 rounded-full flex items-center justify-center text-white text-xs font-bold shrink-0"
+                        style={{ backgroundColor: themeColor }}
+                      >
+                        {(student?.student_name || '?').charAt(0).toUpperCase()}
+                      </div>
+                      <div className="min-w-0">
+                        <p className="text-sm font-semibold text-slate-900 truncate">
+                          {student.student_name}
+                        </p>
+                        <p className="text-xs text-slate-500 truncate">
+                          {student.class_name}
+                        </p>
+                      </div>
                     </div>
-                    <div className="min-w-0">
-                      <p className="text-sm font-semibold text-slate-900 truncate">
-                        {student.student_name}
-                      </p>
-                      <p className="text-xs text-slate-500 truncate">
-                        {student.class_name}
-                      </p>
+
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {DAILY_ATTENDANCE_STATUSES.map((st) => {
+                        const active =
+                          normalizeAttendanceStatus(currentStatus, '') === st;
+                        const saving = quickSavingId === `${student.id}-${st}`;
+                        const colorMap = {
+                          Hadir: active
+                            ? 'bg-emerald-600 text-white border-emerald-600'
+                            : isLocked
+                              ? 'bg-slate-50 text-slate-400 border-slate-200 opacity-60 cursor-not-allowed'
+                              : 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100',
+                          Sakit: active
+                            ? 'bg-sky-600 text-white border-sky-600'
+                            : isLocked
+                              ? 'bg-slate-50 text-slate-400 border-slate-200 opacity-60 cursor-not-allowed'
+                              : 'bg-sky-50 text-sky-700 border-sky-200 hover:bg-sky-100',
+                          Izin: active
+                            ? 'bg-amber-500 text-white border-amber-500'
+                            : isLocked
+                              ? 'bg-slate-50 text-slate-400 border-slate-200 opacity-60 cursor-not-allowed'
+                              : 'bg-amber-50 text-amber-700 border-amber-200 hover:bg-amber-100',
+                          Alpha: active
+                            ? 'bg-rose-600 text-white border-rose-600'
+                            : isLocked
+                              ? 'bg-slate-50 text-slate-400 border-slate-200 opacity-60 cursor-not-allowed'
+                              : 'bg-rose-50 text-rose-700 border-rose-200 hover:bg-rose-100',
+                        };
+                        return (
+                          <button
+                            key={st}
+                            type="button"
+                            disabled={Boolean(quickSavingId) || isLocked}
+                            onClick={() => handleQuickAttendance(student, st)}
+                            className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition-all inline-flex items-center gap-1 ${
+                              isLocked ? '' : 'btn-tactile'
+                            } ${colorMap[st]}`}
+                          >
+                            {saving && <Loader2 className="w-3 h-3 animate-spin" />}
+                            {statusLabel(st)}
+                          </button>
+                        );
+                      })}
+                      {isLocked && (
+                        <>
+                          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[10px] font-semibold text-emerald-700">
+                            <CheckCircle2 className="w-3 h-3" />
+                            {t('recordedBadge')}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => openObserveModal(student)}
+                            className="btn-tactile inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-50"
+                          >
+                            {t('changeStatusBtn')}
+                          </button>
+                        </>
+                      )}
                     </div>
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    {DAILY_ATTENDANCE_STATUSES.map((st) => {
-                      const active = currentStatus === st;
-                      const saving = quickSavingId === `${student.id}-${st}`;
-                      const colorMap = {
-                        Hadir: active
-                          ? 'bg-emerald-600 text-white border-emerald-600'
-                          : 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100',
-                        Sakit: active
-                          ? 'bg-sky-600 text-white border-sky-600'
-                          : 'bg-sky-50 text-sky-700 border-sky-200 hover:bg-sky-100',
-                        Izin: active
-                          ? 'bg-amber-500 text-white border-amber-500'
-                          : 'bg-amber-50 text-amber-700 border-amber-200 hover:bg-amber-100',
-                        Alpha: active
-                          ? 'bg-rose-600 text-white border-rose-600'
-                          : 'bg-rose-50 text-rose-700 border-rose-200 hover:bg-rose-100',
-                      };
-                      return (
-                        <button
-                          key={st}
-                          type="button"
-                          disabled={Boolean(quickSavingId)}
-                          onClick={() => handleQuickAttendance(student, st)}
-                          className={`btn-tactile px-3 py-1.5 rounded-lg text-xs font-semibold border transition-all inline-flex items-center gap-1 ${colorMap[st]}`}
-                        >
-                          {saving && <Loader2 className="w-3 h-3 animate-spin" />}
-                          {statusLabel(st)}
-                        </button>
-                      );
-                    })}
-                  </div>
+                  {currentStatus && (
+                    <div className="pl-12">
+                      <div
+                        title={t('lockedAttendanceNoteLabel')}
+                        className="flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50/90 px-3 py-1.5 text-xs text-slate-600 select-none"
+                      >
+                        <Lock className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                        <span className="leading-relaxed">
+                          {getLockedAttendanceSummary(
+                            currentStatus,
+                            student.student_name,
+                            obs?.mission_name || activeMeeting?.topic,
+                            isEn
+                          )}
+                        </span>
+                      </div>
+                    </div>
+                  )}
                 </div>
               );
             })}
@@ -776,7 +1319,7 @@ export default function PortalObservationTab({
         <div className="stagger-children grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           {filteredStudents.map((student) => {
             const obs = todayObservationByStudent[student.id];
-            const hasNotes = Boolean(obs?.observation_notes?.trim());
+            const hasNotes = hasCompletedObservation(obs);
             const hasGdrive = Boolean(obs?.gdrive_photo_url?.trim());
             const attStatus = obs?.attendance_status;
             const attBadgeClass =
@@ -805,15 +1348,15 @@ export default function PortalObservationTab({
                         {student.class_name}
                       </p>
                     </div>
-                    {hasNotes ? (
+                    {isStudentOnTarget(obs) ? (
                       <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 text-[10px] font-semibold text-emerald-700 shrink-0">
                         <CheckCircle2 className="w-3 h-3" />
-                        {isEn ? 'Notes Filled' : 'Catatan Terisi'}
+                        {t('onTrackBadge')}
                       </span>
                     ) : (
                       <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 border border-amber-200 px-2.5 py-0.5 text-[10px] font-semibold text-amber-700 shrink-0">
                         <Clock className="w-3 h-3" />
-                        {t('needCheckinBadge')}
+                        {t('needObservationStat')}
                       </span>
                     )}
                   </div>
@@ -871,13 +1414,23 @@ export default function PortalObservationTab({
           })}
         </div>
       ) : (
-        /* MODE 3: SESUAI TARGET (Ringkasan Pencapaian Target Misi + Edit + Preview Donut) */
+        /* MODE 3: SESUAI TARGET (Hanya siswa yang SUDAH diabsen DAN SUDAH diobservasi pada pertemuan aktif) */
+        onTargetStudents.length === 0 ? (
+          <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-10 text-center space-y-1.5">
+            <p className="text-sm font-semibold text-slate-700">
+              {t('noOnTargetStudents')}
+            </p>
+            <p className="text-xs text-slate-400">
+              {isEn
+                ? 'Students will appear here after both attendance and observation notes/objectives are saved.'
+                : 'Siswa akan muncul di sini setelah absensi dan catatan/tujuan observasinya tersimpan.'}
+            </p>
+          </div>
+        ) : (
         <div className="stagger-children grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {filteredStudents.map((student) => {
+          {onTargetStudents.map((student) => {
             const obs = todayObservationByStudent[student.id];
-            const latestObs = obs || latestObservationByStudent[student.id];
-            const hasObs = Boolean(latestObs?.observation_notes?.trim());
-            const attStatus = latestObs?.attendance_status;
+            const attStatus = obs?.attendance_status;
 
             return (
               <div
@@ -894,50 +1447,32 @@ export default function PortalObservationTab({
                         {student.class_name}
                       </p>
                     </div>
-                    <span
-                      className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[10px] font-semibold shrink-0 ${
-                        hasObs
-                          ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
-                          : 'bg-slate-100 border-slate-200 text-slate-600'
-                      }`}
-                    >
+                    <span className="inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[10px] font-semibold shrink-0 bg-emerald-50 border-emerald-200 text-emerald-700">
                       <CheckCircle2 className="w-3 h-3" />
-                      {hasObs
-                        ? t('onTrackBadge')
-                        : isEn
-                          ? 'Not Evaluated'
-                          : 'Belum Dievaluasi'}
+                      {t('onTrackBadge')}
                     </span>
                   </div>
 
-                  {latestObs ? (
-                    <div className="mt-3 space-y-2">
-                      <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-                        <span className="px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700 font-semibold border border-indigo-100">
-                          {latestObs.mission_name || 'Misi 1'}
+                  <div className="mt-3 space-y-2">
+                    <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                      <span className="px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700 font-semibold border border-indigo-100">
+                        {obs?.mission_name || 'Misi 1'}
+                      </span>
+                      {attStatus && (
+                        <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 font-medium">
+                          {statusLabel(attStatus)}
                         </span>
-                        {attStatus && (
-                          <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 font-medium">
-                            {statusLabel(attStatus)}
-                          </span>
-                        )}
-                        {latestObs.is_published_to_parent && (
-                          <span className="px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 font-semibold border border-emerald-100">
-                            {isEn ? 'Published' : 'Tampil di Ortu'}
-                          </span>
-                        )}
-                      </div>
-                      <p className="text-xs text-slate-600 line-clamp-2 min-h-[32px]">
-                        {latestObs.observation_notes || t('noNotesYet')}
-                      </p>
+                      )}
+                      {obs?.is_published_to_parent && (
+                        <span className="px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 font-semibold border border-emerald-100">
+                          {isEn ? 'Published' : 'Tampil di Ortu'}
+                        </span>
+                      )}
                     </div>
-                  ) : (
-                    <p className="mt-3 text-xs text-slate-400 italic min-h-[32px]">
-                      {isEn
-                        ? 'No mission target evaluation yet.'
-                        : 'Belum ada evaluasi target misi.'}
+                    <p className="text-xs text-slate-600 line-clamp-2 min-h-[32px]">
+                      {obs?.observation_notes || t('noNotesYet')}
                     </p>
-                  )}
+                  </div>
                 </div>
 
                 <div className="pt-3 border-t border-slate-100 flex items-center gap-2">
@@ -964,6 +1499,116 @@ export default function PortalObservationTab({
             );
           })}
         </div>
+        )
+      )}
+
+      {/* Modal Buat Pertemuan Baru */}
+      {showNewMeetingModal && (
+        <div
+          onClick={() => setShowNewMeetingModal(false)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4"
+        >
+          <form
+            onClick={(e) => e.stopPropagation()}
+            onSubmit={handleCreateNewMeeting}
+            className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl space-y-4"
+          >
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <h3 className="text-base font-bold text-slate-900">
+                {t('createMeetingTitle')}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setShowNewMeetingModal(false)}
+                className="p-1 rounded-lg text-slate-400 hover:bg-slate-100"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                {t('meetingSelectorLabel')}
+              </label>
+              <input
+                type="text"
+                required
+                value={newMeetingLabel}
+                onChange={(e) => setNewMeetingLabel(e.target.value)}
+                placeholder="Contoh: Pertemuan 2"
+                className="w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                {t('meetingDateLabel')}
+              </label>
+              <input
+                type="date"
+                value={newMeetingDate}
+                onChange={(e) => setNewMeetingDate(e.target.value)}
+                className="w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                {t('meetingTopicLabel')}
+              </label>
+              <select
+                value={newMeetingManualMode ? '__MANUAL__' : newMeetingTopic}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  if (val === '__MANUAL__') {
+                    setNewMeetingManualMode(true);
+                    setNewMeetingTopic('');
+                  } else {
+                    setNewMeetingManualMode(false);
+                    setNewMeetingTopic(val);
+                  }
+                }}
+                className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+              >
+                <option value="">{t('selectCurriculumMissionPlaceholder')}</option>
+                {meetingMissionOptions.map((opt) => (
+                  <option key={opt.id} value={opt.value}>
+                    {opt.display}
+                  </option>
+                ))}
+                {meetingMissionOptions.length === 0 && (
+                  <option value="__MANUAL__">{t('manualMissionOption')}</option>
+                )}
+              </select>
+              {newMeetingManualMode && meetingMissionOptions.length === 0 && (
+                <input
+                  type="text"
+                  value={newMeetingTopic}
+                  onChange={(e) => setNewMeetingTopic(e.target.value)}
+                  placeholder={t('manualMissionPlaceholder')}
+                  className="mt-2 w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+                />
+              )}
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setShowNewMeetingModal(false)}
+                className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-700"
+              >
+                {t('cancel')}
+              </button>
+              <button
+                type="submit"
+                className="rounded-xl px-4 py-2 text-xs font-semibold text-white"
+                style={{ backgroundColor: themeColor }}
+              >
+                {t('createMeetingConfirm')}
+              </button>
+            </div>
+          </form>
+        </div>
       )}
 
       {/* Modal Let's Observe */}
@@ -975,35 +1620,38 @@ export default function PortalObservationTab({
           <form
             onClick={(e) => e.stopPropagation()}
             onSubmit={handleSaveObservation}
-            className="w-full max-w-lg rounded-2xl bg-white p-6 shadow-xl space-y-4 my-8"
+            className="w-full max-w-lg max-h-[90dvh] rounded-2xl bg-white shadow-xl flex flex-col overflow-hidden"
           >
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-              <div>
-                <h3 className="text-base font-bold text-slate-900">
+            {/* Header Modal (Selalu menempel di atas) */}
+            <div className="shrink-0 flex items-center justify-between border-b border-slate-100 px-5 py-3.5 bg-white">
+              <div className="min-w-0 pr-2">
+                <h3 className="text-base font-bold text-slate-900 truncate">
                   Absensi &amp; Observasi: {observeStudent.student_name}
                 </h3>
-                <p className="text-xs text-slate-500">
+                <p className="text-xs text-slate-500 mt-0.5 truncate">
                   {observeStudent.class_name} • Tanggal: {todayStr}
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setObserveStudent(null)}
-                className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100"
+                className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 shrink-0"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            {obsError && (
-              <div className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-700 flex items-center gap-2">
-                <AlertCircle className="w-4 h-4 shrink-0" />
-                <span>{obsError}</span>
-              </div>
-            )}
+            {/* Area Form (Dapat di-scroll secara independen) */}
+            <div className="flex-1 overflow-y-auto min-h-0 px-5 py-4 space-y-3">
+              {obsError && (
+                <div className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-700 flex items-center gap-2">
+                  <AlertCircle className="w-4 h-4 shrink-0" />
+                  <span>{obsError}</span>
+                </div>
+              )}
 
-            {/* Langkah 1: Absensi Siswa */}
-            <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 space-y-2">
+              {/* Langkah 1: Absensi Siswa */}
+              <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 space-y-2">
               <label className="block text-xs font-bold text-slate-800">
                 {isEn
                   ? "1. Today's Student Attendance"
@@ -1024,7 +1672,9 @@ export default function PortalObservationTab({
                     <button
                       key={st}
                       type="button"
-                      onClick={() => setAttendanceStatus(st)}
+                      onClick={() => {
+                        setAttendanceStatus(st);
+                      }}
                       className={`btn-tactile rounded-xl border py-2 text-xs font-bold ${
                         active
                           ? activeColors
@@ -1035,6 +1685,20 @@ export default function PortalObservationTab({
                     </button>
                   );
                 })}
+              </div>
+              <div className="pt-1">
+                <p className="text-[11px] font-semibold text-slate-500 mb-1 flex items-center gap-1">
+                  <Lock className="w-3 h-3 text-slate-400" />
+                  {t('lockedAttendanceNoteLabel')}
+                </p>
+                <div className="rounded-xl border border-slate-200 bg-white/90 px-3 py-2 text-xs text-slate-600 select-none">
+                  {getLockedAttendanceSummary(
+                    attendanceStatus,
+                    observeStudent.student_name,
+                    missionName || activeMeeting?.topic,
+                    isEn
+                  )}
+                </div>
               </div>
             </div>
 
@@ -1097,6 +1761,77 @@ export default function PortalObservationTab({
                   );
                 })()}
               </div>
+            </div>
+
+            {/* Bagian Learning Objective (Admin, Tutor & Astor dapat menambah/edit/hapus) */}
+            <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label className="text-xs font-bold text-slate-800">
+                  {t('obsLearningObjectiveLabel')}
+                </label>
+                <div className="flex items-center gap-1.5">
+                  {selectedMissionBuiltInObjectives.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setObsLearningObjectives([...selectedMissionBuiltInObjectives])
+                      }
+                      className="btn-tactile rounded-lg border border-violet-200 bg-violet-50 px-2.5 py-1 text-[11px] font-semibold text-violet-700 hover:bg-violet-100"
+                    >
+                      {t('loadFromMissionBtn')}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setObsLearningObjectives((prev) => [...prev, ''])
+                    }
+                    className="btn-tactile rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-[11px] font-semibold text-indigo-700 hover:bg-indigo-100"
+                  >
+                    {t('addObjectiveBtn')}
+                  </button>
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                {obsLearningObjectives.map((objText, idx) => (
+                  <div key={idx} className="flex items-center gap-2">
+                    <span className="text-[11px] font-bold text-slate-400 w-4 text-right shrink-0">
+                      {idx + 1}.
+                    </span>
+                    <input
+                      type="text"
+                      value={objText}
+                      onChange={(e) =>
+                        setObsLearningObjectives((prev) =>
+                          prev.map((item, i) =>
+                            i === idx ? e.target.value : item
+                          )
+                        )
+                      }
+                      placeholder={t('obsLearningObjectivePlaceholder')}
+                      className="flex-1 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-800 focus:border-indigo-500 focus:outline-none"
+                    />
+                    {obsLearningObjectives.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setObsLearningObjectives((prev) =>
+                            prev.filter((_, i) => i !== idx)
+                          )
+                        }
+                        className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50"
+                        title={t('delete')}
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+              <p className="text-[11px] text-slate-500">
+                {t('obsLearningObjectiveHint')}
+              </p>
             </div>
 
             <div>
@@ -1166,12 +1901,14 @@ export default function PortalObservationTab({
                 />
               </button>
             </div>
+            </div>
 
-            <div className="flex justify-end gap-2 pt-2">
+            {/* Footer Modal (Selalu terlihat di bawah) */}
+            <div className="shrink-0 flex justify-end gap-2 border-t border-slate-100 bg-slate-50/70 px-5 py-3.5">
               <button
                 type="button"
                 onClick={() => setObserveStudent(null)}
-                className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-700"
+                className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
               >
                 {t('cancel')}
               </button>

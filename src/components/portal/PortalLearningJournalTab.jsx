@@ -17,6 +17,7 @@ import SchoolLogo from '../SchoolLogo';
 import SemesterAttendanceDonut from '../SemesterAttendanceDonut';
 import { useLanguage } from '../../context/LanguageContext';
 import { getObservationDateString } from '../../utils/date';
+import { normalizeAttendanceStatus } from '../../utils/attendance';
 
 const DEFAULT_OBJECTIVES = [
   'Mengembangkan kemampuan berpikir kritis, kreativitas rekayasa, dan inovasi digital melalui proyek STEM berbasis misi.',
@@ -99,21 +100,37 @@ export default function PortalLearningJournalTab({
 
   const latestObservation = studentObservations[0] || null;
 
-  // Hitung otomatis rekap kehadiran semester (gabung observations + attendanceRecords tanpa duplikat tanggal)
+  // Hitung otomatis rekap kehadiran semester (deduped per pertemuan unik: 1 siswa x 1 pertemuan = maks 1 status)
   const autoAttendanceRecap = useMemo(() => {
     if (!student) return { Hadir: 0, Sakit: 0, Izin: 0, Alpha: 0 };
-    const statusByDate = {};
+    const statusBySession = {};
     for (const r of attendanceRecords) {
       if (r.student_id !== student.id) continue;
       const d = String(r.attendance_date || '').slice(0, 10);
-      if (d && r.status) statusByDate[d] = r.status;
+      if (d && r.status) {
+        const normalized = normalizeAttendanceStatus(r.status, '');
+        if (normalized) statusBySession[`date:${d}`] = normalized;
+      }
     }
-    for (const o of studentObservations) {
+    const sortedObs = [...studentObservations].sort(
+      (a, b) =>
+        new Date(a.updated_at || a.observation_date || 0).getTime() -
+        new Date(b.updated_at || b.observation_date || 0).getTime()
+    );
+    for (const o of sortedObs) {
       const d = getObservationDateString(o);
-      if (d && o.attendance_status) statusByDate[d] = o.attendance_status;
+      const sessionKey = o?.session_number
+        ? `session:${o.session_number}`
+        : d
+          ? `date:${d}`
+          : '';
+      if (sessionKey && o.attendance_status) {
+        const normalized = normalizeAttendanceStatus(o.attendance_status, '');
+        if (normalized) statusBySession[sessionKey] = normalized;
+      }
     }
     const totals = { Hadir: 0, Sakit: 0, Izin: 0, Alpha: 0 };
-    Object.values(statusByDate).forEach((st) => {
+    Object.values(statusBySession).forEach((st) => {
       if (totals[st] !== undefined) totals[st] += 1;
     });
     return totals;
@@ -166,7 +183,10 @@ export default function PortalLearningJournalTab({
     Array.isArray(savedJournal?.learning_objectives) &&
     savedJournal.learning_objectives.length > 0
       ? savedJournal.learning_objectives
-      : DEFAULT_OBJECTIVES;
+      : Array.isArray(latestObservation?.learning_objectives) &&
+          latestObservation.learning_objectives.length > 0
+        ? latestObservation.learning_objectives
+        : DEFAULT_OBJECTIVES;
   const displaySkills =
     Array.isArray(savedJournal?.skills_data) &&
     savedJournal.skills_data.length > 0
