@@ -35,6 +35,7 @@ import {
   formatMissionLabel,
   getMissionsForStudent,
   normalizeSemesterLabel,
+  resolveObservationSemesterNumber,
 } from '../../utils/missions';
 import { formatTitleCaseInput, toTitleCase } from '../../utils/text';
 import { getSemesterStyle } from '../../utils/classColor';
@@ -50,17 +51,20 @@ import PasswordInput from '../PasswordInput';
 
 export default function PortalObservationTab({
   projectId,
+  schoolSlug = '',
   themeColor,
   classes,
   missions = [],
   students,
   observations,
   selectedClass,
+  activeSemester = 1,
   initialObserveStudentId,
   onClearInitialObserve,
   onStudentAdded,
   onAccountAdded,
   onStudentDeleted,
+  onObservationsDeleted,
   onObservationSaved,
   isPreview = false,
 }) {
@@ -114,6 +118,9 @@ export default function PortalObservationTab({
   const [observeStudent, setObserveStudent] = useState(null);
   const [previewStudent, setPreviewStudent] = useState(null);
   const [showAddChild, setShowAddChild] = useState(false);
+  const [showEnrollModal, setShowEnrollModal] = useState(false);
+  const [enrollSelectedIds, setEnrollSelectedIds] = useState([]);
+  const [studentSemVersion, setStudentSemVersion] = useState(0);
 
   // Add child + mandatory Parent account form
   const [childName, setChildName] = useState('');
@@ -124,6 +131,21 @@ export default function PortalObservationTab({
   const [parentPassword, setParentPassword] = useState('');
   const [addingChild, setAddingChild] = useState(false);
   const [addChildError, setAddChildError] = useState('');
+  const [copiedStudentLinkId, setCopiedStudentLinkId] = useState(null);
+
+  const handleCopyReportLink = async (studentId) => {
+    if (!schoolSlug || !studentId) return;
+    const url = `${window.location.origin}/p/${schoolSlug}?student=${studentId}`;
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopiedStudentLinkId(studentId);
+      setTimeout(() => {
+        setCopiedStudentLinkId((prev) => (prev === studentId ? null : prev));
+      }, 2200);
+    } catch {
+      window.prompt(t('copyReportLinkBtn'), url);
+    }
+  };
 
   // Observe form
   const [attendanceStatus, setAttendanceStatus] = useState('Hadir');
@@ -131,7 +153,6 @@ export default function PortalObservationTab({
   const [obsLearningObjectives, setObsLearningObjectives] = useState(['']);
   const [observationNotes, setObservationNotes] = useState('');
   const [gdriveUrl, setGdriveUrl] = useState('');
-  const [isPublished, setIsPublished] = useState(false);
   const [savingObs, setSavingObs] = useState(false);
   const [obsError, setObsError] = useState('');
 
@@ -183,7 +204,95 @@ export default function PortalObservationTab({
     return 1;
   };
 
-  // Daftar semua pertemuan (dari DB observations + customMeetings)
+  const semesterObservations = useMemo(() => {
+    return (observations ?? []).filter(
+      (o) => resolveObservationSemesterNumber(o, missions) === activeSemester
+    );
+  }, [observations, missions, activeSemester]);
+
+  const getStudentSemMap = () => {
+    if (!projectId || isPreview) return {};
+    try {
+      const raw = localStorage.getItem(`student_sem_${projectId}`);
+      return raw ? JSON.parse(raw) : {};
+    } catch {
+      return {};
+    }
+  };
+
+  const isStudentInSemester = (studentId, semNum, semMapObj = null) => {
+    const hasObsInSem = (observations ?? []).some(
+      (o) =>
+        o?.student_id === studentId &&
+        resolveObservationSemesterNumber(o, missions) === semNum
+    );
+    if (hasObsInSem) return true;
+    const map = semMapObj || getStudentSemMap();
+    const tagged = map[studentId];
+    if (Array.isArray(tagged)) return tagged.includes(semNum);
+    if (tagged) return Number(tagged) === semNum;
+    // Data lama/legacy tanpa tag default hanya ke Semester 1
+    return semNum === 1;
+  };
+
+  const enrollStudentsInSemester = (studentIds = [], semNum) => {
+    if (!projectId || isPreview || !studentIds.length) return;
+    try {
+      const map = getStudentSemMap();
+      for (const id of studentIds) {
+        const prev = Array.isArray(map[id])
+          ? map[id]
+          : map[id]
+            ? [Number(map[id])]
+            : [1];
+        if (!prev.includes(semNum)) {
+          map[id] = [...prev, semNum];
+        }
+      }
+      localStorage.setItem(`student_sem_${projectId}`, JSON.stringify(map));
+      setStudentSemVersion((v) => v + 1);
+    } catch {
+      // ignore
+    }
+  };
+
+  const unenrollStudentFromSemester = (studentId, semNum) => {
+    if (!projectId || isPreview || !studentId) return;
+    try {
+      const map = getStudentSemMap();
+      const prev = Array.isArray(map[studentId])
+        ? map[studentId]
+        : map[studentId]
+          ? [Number(map[studentId])]
+          : [1];
+      map[studentId] = prev.filter((s) => s !== semNum);
+      localStorage.setItem(`student_sem_${projectId}`, JSON.stringify(map));
+      setStudentSemVersion((v) => v + 1);
+    } catch {
+      // ignore
+    }
+  };
+
+  const semesterStudents = useMemo(() => {
+    const semMap = getStudentSemMap();
+    return (students ?? []).filter((s) =>
+      isStudentInSemester(s.id, activeSemester, semMap)
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [students, observations, missions, activeSemester, projectId, isPreview, studentSemVersion]);
+
+  const carryOverCandidates = useMemo(() => {
+    const otherSem = activeSemester === 1 ? 2 : 1;
+    const semMap = getStudentSemMap();
+    return (students ?? []).filter(
+      (s) =>
+        !isStudentInSemester(s.id, activeSemester, semMap) &&
+        isStudentInSemester(s.id, otherSem, semMap)
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [students, observations, missions, activeSemester, projectId, isPreview, studentSemVersion]);
+
+  // Daftar semua pertemuan (dari DB observations semester aktif + customMeetings)
   const meetingsList = useMemo(() => {
     const byNum = new Map();
     byNum.set(1, {
@@ -196,6 +305,7 @@ export default function PortalObservationTab({
     for (const cm of customMeetings) {
       const num = Number(cm?.session_number);
       if (!num) continue;
+      if (cm?.semester && Number(cm.semester) !== activeSemester) continue;
       byNum.set(num, {
         session_number: num,
         meeting_label:
@@ -205,7 +315,7 @@ export default function PortalObservationTab({
       });
     }
 
-    for (const obs of observations ?? []) {
+    for (const obs of semesterObservations) {
       const num = getObsSessionNumber(obs);
       if (!byNum.has(num)) {
         byNum.set(num, {
@@ -233,7 +343,7 @@ export default function PortalObservationTab({
       (a, b) => a.session_number - b.session_number
     );
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [observations, customMeetings, isEn, todayStr, projectId]);
+  }, [semesterObservations, customMeetings, isEn, todayStr, projectId, activeSemester]);
 
   const activeMeeting = useMemo(
     () =>
@@ -281,10 +391,10 @@ export default function PortalObservationTab({
     return options;
   }, [missions, classes, selectedClass]);
 
-  // Observasi khusus pada PERTEMUAN AKTIF (tersimpan permanen per pertemuan)
+  // Observasi khusus pada PERTEMUAN AKTIF (tersimpan permanen per pertemuan & semester aktif)
   const todayObservationByStudent = useMemo(() => {
     const map = {};
-    for (const obs of observations ?? []) {
+    for (const obs of semesterObservations) {
       if (getObsSessionNumber(obs) !== activeSessionNumber) continue;
       const existing = map[obs.student_id];
       if (
@@ -297,12 +407,12 @@ export default function PortalObservationTab({
     }
     return map;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [observations, activeSessionNumber, projectId]);
+  }, [semesterObservations, activeSessionNumber, projectId]);
 
-  // Observasi terakhir (untuk referensi misi/riwayat sebelumnya)
+  // Observasi terakhir (untuk referensi misi/riwayat sebelumnya pada semester aktif)
   const latestObservationByStudent = useMemo(() => {
     const map = {};
-    for (const obs of observations) {
+    for (const obs of semesterObservations) {
       const existing = map[obs.student_id];
       if (
         !existing ||
@@ -313,13 +423,34 @@ export default function PortalObservationTab({
       }
     }
     return map;
-  }, [observations]);
+  }, [semesterObservations]);
+
+  const selectedClassObj = useMemo(() => {
+    if (!selectedClass || selectedClass === 'ALL') return null;
+    const target = String(selectedClass).trim().toLowerCase();
+    return (
+      classes.find(
+        (c) =>
+          c.id === selectedClass ||
+          String(c.class_name || '').trim().toLowerCase() === target
+      ) || null
+    );
+  }, [classes, selectedClass]);
 
   const classStudents = useMemo(() => {
-    return selectedClass === 'ALL'
-      ? students
-      : students.filter((s) => s.class_name === selectedClass);
-  }, [students, selectedClass]);
+    if (selectedClass === 'ALL') return semesterStudents;
+    const targetName = String(
+      selectedClassObj?.class_name || selectedClass || ''
+    )
+      .trim()
+      .toLowerCase();
+    return semesterStudents.filter((s) => {
+      if (selectedClassObj?.id && s.class_id) {
+        return s.class_id === selectedClassObj.id;
+      }
+      return String(s.class_name || '').trim().toLowerCase() === targetName;
+    });
+  }, [semesterStudents, selectedClass, selectedClassObj]);
 
   // Daftar opsi misi otomatis menyesuaikan kelas dari siswa yang sedang diobservasi (bersih tanpa teks semester)
   const missionOptionsForStudent = useMemo(() => {
@@ -426,7 +557,6 @@ export default function PortalObservationTab({
     setObsLearningObjectives(existingObjs.length > 0 ? existingObjs : ['']);
     setObservationNotes(initialNotes);
     setGdriveUrl(existingForMission?.gdrive_photo_url || '');
-    setIsPublished(Boolean(existingForMission?.is_published_to_parent));
   };
 
   useEffect(() => {
@@ -558,6 +688,10 @@ export default function PortalObservationTab({
               `obs_meeting_map_${projectId}`,
               JSON.stringify(map)
             );
+            localStorage.setItem(
+              `obs_sem_${projectId}_${saved.id}`,
+              activeSemester === 2 ? 'Semester 2' : 'Semester 1'
+            );
             if (Array.isArray(payload.learning_objectives)) {
               const rawLo = localStorage.getItem(`obs_lo_map_${projectId}`);
               const loMap = rawLo ? JSON.parse(rawLo) : {};
@@ -628,7 +762,7 @@ export default function PortalObservationTab({
       mission_name: defaultMission,
       observation_notes: finalNote,
       gdrive_photo_url: todayObs?.gdrive_photo_url ?? '',
-      is_published_to_parent: Boolean(todayObs?.is_published_to_parent),
+      is_published_to_parent: true,
       updated_at: new Date().toISOString(),
     };
 
@@ -682,6 +816,7 @@ export default function PortalObservationTab({
       meeting_label: label,
       session_date: newMeetingDate || todayStr,
       topic: newMeetingTopic.trim(),
+      semester: activeSemester,
     };
     setCustomMeetings((prev) => [...prev, newM]);
     setActiveSessionNumber(nextNum);
@@ -697,18 +832,14 @@ export default function PortalObservationTab({
   const hasCompletedObservation = (obs) => {
     if (!obs) return false;
     const notes = String(obs?.observation_notes ?? '').trim();
-    const hasCustomNotes = Boolean(notes) && !isDefaultAttendanceNote(notes);
-    const hasObjectives = getObsLearningObjectives(obs).length > 0;
-    const hasGdrive = Boolean(String(obs?.gdrive_photo_url ?? '').trim());
-    const isPublished = Boolean(obs?.is_published_to_parent);
-    return hasCustomNotes || hasObjectives || hasGdrive || isPublished;
+    return Boolean(notes) && !isDefaultAttendanceNote(notes);
   };
 
   const isStudentOnTarget = (obs) =>
     hasValidAttendance(obs) && hasCompletedObservation(obs);
 
   const notesLoggedCount = classStudents.filter((s) =>
-    hasCompletedObservation(todayObservationByStudent[s.id])
+    isStudentOnTarget(todayObservationByStudent[s.id])
   ).length;
   const needObsCount = classStudents.length - notesLoggedCount;
 
@@ -768,7 +899,7 @@ export default function PortalObservationTab({
       learning_objectives: cleanedObjectives,
       observation_notes: observationNotes.trim(),
       gdrive_photo_url: gdriveUrl.trim(),
-      is_published_to_parent: isPublished,
+      is_published_to_parent: true,
     };
 
     try {
@@ -816,7 +947,7 @@ export default function PortalObservationTab({
     }
   };
 
-  // Relasi Wajib: Tambah Anak otomatis Buat Akun Orang Tua + Mapping parent_student
+  // Tambah Anak (Akun Orang Tua Opsional) + Mapping parent_student bila email diisi
   const handleAddChildAndParent = async (e) => {
     e.preventDefault();
     setAddChildError('');
@@ -824,22 +955,35 @@ export default function PortalObservationTab({
     const formattedChildName = toTitleCase(childName);
     const formattedParentName = toTitleCase(parentName);
     const cleanEmail = parentEmail.trim().toLowerCase();
-    if (!formattedChildName || !formattedParentName || !cleanEmail) {
+    const trimmedPassword = parentPassword.trim();
+    const wantsParentAccount = Boolean(
+      cleanEmail || formattedParentName || trimmedPassword
+    );
+
+    if (!formattedChildName) {
       setAddChildError(
-        isEn
-          ? 'Child name, parent name, and parent email are required.'
-          : 'Nama anak, nama orang tua, dan email orang tua wajib diisi.'
+        isEn ? 'Child full name is required.' : 'Nama lengkap anak wajib diisi.'
       );
       return;
     }
 
-    const emailCheck = validateEmail(cleanEmail, isEn);
-    if (!emailCheck.valid) {
-      setAddChildError(emailCheck.error);
+    if (wantsParentAccount && !cleanEmail) {
+      setAddChildError(
+        isEn
+          ? 'Please enter the parent email to link/create a parent account, or leave all parent fields blank.'
+          : 'Masukkan email orang tua untuk menghubungkan/membuat akun, atau kosongkan seluruh bagian data orang tua.'
+      );
       return;
     }
 
-    const trimmedPassword = parentPassword.trim();
+    if (cleanEmail) {
+      const emailCheck = validateEmail(cleanEmail, isEn);
+      if (!emailCheck.valid) {
+        setAddChildError(emailCheck.error);
+        return;
+      }
+    }
+
     if (trimmedPassword && trimmedPassword.length < 6) {
       setAddChildError(
         isEn
@@ -849,7 +993,21 @@ export default function PortalObservationTab({
       return;
     }
 
-    const chosenClass = classes.find((c) => c.id === selectedClassId);
+    const effectiveParentName =
+      formattedParentName ||
+      (isEn ? `Parent of ${formattedChildName}` : `Wali ${formattedChildName}`);
+
+    const chosenClass =
+      classes.find((c) => c.id === selectedClassId) ||
+      (selectedClass !== 'ALL' ? selectedClassObj : null);
+    if (classes.length > 0 && !chosenClass) {
+      setAddChildError(
+        isEn
+          ? 'Please select a class first.'
+          : 'Silakan pilih kelas terlebih dahulu.'
+      );
+      return;
+    }
     const finalClassName = toTitleCase(
       chosenClass?.class_name || fallbackClassName || 'Explorer A'
     );
@@ -868,16 +1026,18 @@ export default function PortalObservationTab({
           student_name: formattedChildName,
           class_name: finalClassName,
         };
-        onAccountAdded?.({
-          id: `local-acc-${Date.now()}`,
-          project_id: projectId,
-          full_name: formattedParentName,
-          email: cleanEmail,
-          password: trimmedPassword,
-          role: 'PARENT',
-          assigned_class_id: finalClassId,
-          assigned_class_name: finalClassName,
-        });
+        if (cleanEmail) {
+          onAccountAdded?.({
+            id: `local-acc-${Date.now()}`,
+            project_id: projectId,
+            full_name: effectiveParentName,
+            email: cleanEmail,
+            password: trimmedPassword,
+            role: 'PARENT',
+            assigned_class_id: finalClassId,
+            assigned_class_name: finalClassName,
+          });
+        }
         onStudentAdded(localStu);
         setChildName('');
         setParentName('');
@@ -887,61 +1047,63 @@ export default function PortalObservationTab({
         return;
       }
 
-      // 1. Jika password diisi, daftarkan akun Parent ke Supabase Auth; jika kosong, orang tua aktivasi mandiri
-      let parentAuthUserId = null;
-      if (trimmedPassword) {
-        const { data: authData, error: authError } =
-          await supabaseAuthCreator.auth.signUp({
-            email: cleanEmail,
-            password: trimmedPassword,
-            options: {
-              data: {
-                full_name: formattedParentName,
-                school_role: 'PARENT',
-                project_id: projectId,
-              },
-            },
-          });
-
-        if (authError && !authError.message.toLowerCase().includes('already')) {
-          throw new Error(`Gagal membuat akun orang tua di Supabase Auth: ${authError.message}`);
-        }
-        parentAuthUserId = authData?.user?.id || null;
-      }
-
-      // 2. Simpan/ambil record Parent di school_accounts
+      // 1. Jika email orang tua diisi, buat/hubungkan akun Parent (Auth jika password diisi)
       let parentAccount = null;
-      const { data: existingParent } = await supabase
-        .from('school_accounts')
-        .select('*')
-        .eq('project_id', projectId)
-        .eq('email', cleanEmail)
-        .maybeSingle();
+      let parentAuthUserId = null;
 
-      if (existingParent) {
-        parentAccount = existingParent;
-      } else {
-        const { data: createdParent, error: parentAccErr } = await supabase
+      if (cleanEmail) {
+        if (trimmedPassword) {
+          const { data: authData, error: authError } =
+            await supabaseAuthCreator.auth.signUp({
+              email: cleanEmail,
+              password: trimmedPassword,
+              options: {
+                data: {
+                  full_name: effectiveParentName,
+                  school_role: 'PARENT',
+                  project_id: projectId,
+                },
+              },
+            });
+
+          if (authError && !authError.message.toLowerCase().includes('already')) {
+            throw new Error(`Gagal membuat akun orang tua di Supabase Auth: ${authError.message}`);
+          }
+          parentAuthUserId = authData?.user?.id || null;
+        }
+
+        const { data: existingParent } = await supabase
           .from('school_accounts')
-          .insert({
-            project_id: projectId,
-            auth_user_id: parentAuthUserId,
-            full_name: formattedParentName,
-            email: cleanEmail,
-            password: trimmedPassword,
-            role: 'PARENT',
-            assigned_class_id: finalClassId,
-            assigned_class_name: finalClassName,
-          })
-          .select()
-          .single();
+          .select('*')
+          .eq('project_id', projectId)
+          .eq('email', cleanEmail)
+          .maybeSingle();
 
-        if (parentAccErr) throw parentAccErr;
-        parentAccount = createdParent;
-        onAccountAdded?.(createdParent);
+        if (existingParent) {
+          parentAccount = existingParent;
+        } else {
+          const { data: createdParent, error: parentAccErr } = await supabase
+            .from('school_accounts')
+            .insert({
+              project_id: projectId,
+              auth_user_id: parentAuthUserId,
+              full_name: effectiveParentName,
+              email: cleanEmail,
+              password: trimmedPassword,
+              role: 'PARENT',
+              assigned_class_id: finalClassId,
+              assigned_class_name: finalClassName,
+            })
+            .select()
+            .single();
+
+          if (parentAccErr) throw parentAccErr;
+          parentAccount = createdParent;
+          onAccountAdded?.(createdParent);
+        }
       }
 
-      // 3. Simpan data Anak ke tabel students
+      // 2. Simpan data Anak ke tabel students
       const { data: createdStudent, error: studentErr } = await supabase
         .from('students')
         .insert({
@@ -955,15 +1117,18 @@ export default function PortalObservationTab({
 
       if (studentErr) throw studentErr;
 
-      // 4. Buat relasi di tabel parent_student
-      await supabase.from('parent_student').insert({
-        project_id: projectId,
-        parent_account_id: parentAccount.id,
-        parent_auth_user_id: parentAccount.auth_user_id || parentAuthUserId,
-        student_id: createdStudent.id,
-      });
+      // 3. Buat relasi di tabel parent_student bila akun orang tua tersedia
+      if (parentAccount) {
+        await supabase.from('parent_student').insert({
+          project_id: projectId,
+          parent_account_id: parentAccount.id,
+          parent_auth_user_id: parentAccount.auth_user_id || parentAuthUserId,
+          student_id: createdStudent.id,
+        });
+      }
 
       if (createdStudent) {
+        enrollStudentsInSemester([createdStudent.id], activeSemester);
         onStudentAdded?.(createdStudent);
       }
       setChildName('');
@@ -972,13 +1137,40 @@ export default function PortalObservationTab({
       setParentPassword('');
       setShowAddChild(false);
     } catch (err) {
-      setAddChildError(err.message || 'Gagal menyimpan data anak dan akun orang tua.');
+      setAddChildError(
+        err.message ||
+          (isEn
+            ? 'Failed to save student data.'
+            : 'Gagal menyimpan data anak.')
+      );
     } finally {
       setAddingChild(false);
     }
   };
 
   const handleDeleteChild = async (studentId) => {
+    const otherSem = activeSemester === 1 ? 2 : 1;
+    const existsInOtherSem = isStudentInSemester(studentId, otherSem);
+
+    if (existsInOtherSem) {
+      // Hapus aman berbasis semester: keluarkan hanya dari activeSemester & hapus observasi activeSemester saja
+      unenrollStudentFromSemester(studentId, activeSemester);
+      const semObsForStudent = semesterObservations.filter(
+        (o) => o.student_id === studentId
+      );
+      const dbObsIds = semObsForStudent
+        .map((o) => o.id)
+        .filter((id) => id && !String(id).startsWith('local-'));
+      if (!isPreview && dbObsIds.length > 0) {
+        await supabase
+          .from('student_observations')
+          .delete()
+          .in('id', dbObsIds);
+      }
+      onObservationsDeleted?.(semObsForStudent.map((o) => o.id));
+      return;
+    }
+
     if (!isPreview && !String(studentId).startsWith('local-')) {
       await supabase.from('students').delete().eq('id', studentId);
     }
@@ -1153,10 +1345,29 @@ export default function PortalObservationTab({
             />
           </div>
 
+          {carryOverCandidates.length > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                setEnrollSelectedIds(carryOverCandidates.map((s) => s.id));
+                setShowEnrollModal(true);
+              }}
+              className="btn-tactile inline-flex items-center justify-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-3.5 py-2 text-xs font-semibold text-indigo-700 hover:bg-indigo-100 transition shrink-0"
+            >
+              <Users className="w-3.5 h-3.5" />
+              {t('enrollFromPrevSemBtn')} ({carryOverCandidates.length})
+            </button>
+          )}
+
           <button
             type="button"
             onClick={() => {
               setAddChildError('');
+              if (selectedClassObj?.id) {
+                setSelectedClassId(selectedClassObj.id);
+              } else if (classes.length > 0 && !selectedClassId) {
+                setSelectedClassId(classes[0].id);
+              }
               setShowAddChild(true);
             }}
             className="btn-tactile inline-flex items-center justify-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold text-white shadow-xs hover:opacity-95 transition shrink-0"
@@ -1400,6 +1611,29 @@ export default function PortalObservationTab({
                         : 'Edit Observasi'
                       : t('letsObserve')}
                   </button>
+                  {schoolSlug && (
+                    <button
+                      type="button"
+                      onClick={() => handleCopyReportLink(student.id)}
+                      title={
+                        copiedStudentLinkId === student.id
+                          ? t('reportLinkCopied')
+                          : t('copyReportLinkBtn')
+                      }
+                      className={`inline-flex items-center justify-center gap-1 rounded-xl border px-2.5 py-2 text-xs font-semibold transition-colors ${
+                        copiedStudentLinkId === student.id
+                          ? 'border-emerald-300 bg-emerald-50 text-emerald-700'
+                          : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                      }`}
+                    >
+                      <Link2 className="w-3.5 h-3.5 shrink-0" />
+                      <span className="hidden xl:inline">
+                        {copiedStudentLinkId === student.id
+                          ? t('reportLinkCopied')
+                          : t('copyReportLinkBtn')}
+                      </span>
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => handleDeleteChild(student.id)}
@@ -1626,10 +1860,11 @@ export default function PortalObservationTab({
             <div className="shrink-0 flex items-center justify-between border-b border-slate-100 px-5 py-3.5 bg-white">
               <div className="min-w-0 pr-2">
                 <h3 className="text-base font-bold text-slate-900 truncate">
-                  Absensi &amp; Observasi: {observeStudent.student_name}
+                  {t('tabObservation')}: {observeStudent.student_name}
                 </h3>
                 <p className="text-xs text-slate-500 mt-0.5 truncate">
-                  {observeStudent.class_name} • Tanggal: {todayStr}
+                  {observeStudent.class_name} • {isEn ? 'Date' : 'Tanggal'}:{' '}
+                  {activeMeeting?.session_date || todayStr}
                 </p>
               </div>
               <button
@@ -1836,13 +2071,19 @@ export default function PortalObservationTab({
 
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                Catatan Jurnal Observasi
+                {isEn
+                  ? 'Observation Journal Notes'
+                  : 'Catatan Jurnal Observasi'}
               </label>
               <textarea
                 rows={3}
                 value={observationNotes}
                 onChange={(e) => setObservationNotes(e.target.value)}
-                placeholder="Catat keterlibatan, kreativitas, dan pencapaian siswa..."
+                placeholder={
+                  isEn
+                    ? 'Note student engagement, creativity, and achievements...'
+                    : 'Catat keterlibatan, kreativitas, dan pencapaian siswa...'
+                }
                 className="w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm"
               />
             </div>
@@ -1850,7 +2091,9 @@ export default function PortalObservationTab({
             <div>
               <div className="flex items-center justify-between mb-1.5">
                 <label className="text-xs font-semibold text-slate-700">
-                  Tautan Dokumentasi Google Drive
+                  {isEn
+                    ? 'Google Drive Documentation Link'
+                    : 'Tautan Dokumentasi Google Drive'}
                 </label>
                 <span
                   className={`text-[10px] font-semibold px-2 py-0.5 rounded-full ${
@@ -1874,32 +2117,6 @@ export default function PortalObservationTab({
                   className="w-full rounded-xl border border-slate-200 pl-9 pr-3 py-2 text-sm"
                 />
               </div>
-            </div>
-
-            <div className="rounded-xl bg-slate-50 border border-slate-200 p-3.5 flex items-center justify-between gap-3">
-              <div>
-                <p className="text-xs font-semibold text-slate-900">
-                  Publish ke Parent Portal
-                </p>
-                <p className="text-[11px] text-slate-500">
-                  Tampilkan hasil observasi ini di halaman Parent Portal (/p/...).
-                </p>
-              </div>
-              <button
-                type="button"
-                role="switch"
-                aria-checked={isPublished}
-                onClick={() => setIsPublished((p) => !p)}
-                className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors ${
-                  isPublished ? 'bg-emerald-600' : 'bg-slate-300'
-                }`}
-              >
-                <span
-                  className={`inline-block h-5 w-5 transform rounded-full bg-white shadow-sm transition ${
-                    isPublished ? 'translate-x-5' : 'translate-x-0'
-                  }`}
-                />
-              </button>
             </div>
             </div>
 
@@ -1966,18 +2183,18 @@ export default function PortalObservationTab({
         </div>
       )}
 
-      {/* Modal Add Child + Wajib Akun Orang Tua */}
+      {/* Modal Add Child (Akun Orang Tua Opsional) */}
       {showAddChild && (
         <div
           onClick={() => setShowAddChild(false)}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 overflow-y-auto"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4"
         >
           <form
             onClick={(e) => e.stopPropagation()}
             onSubmit={handleAddChildAndParent}
-            className="w-full max-w-lg rounded-2xl bg-white p-6 shadow-xl space-y-4 my-8"
+            className="w-full max-w-lg max-h-[90dvh] flex flex-col overflow-hidden rounded-2xl bg-white p-6 shadow-xl"
           >
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+            <div className="shrink-0 flex items-center justify-between border-b border-slate-100 pb-3">
               <h3 className="text-base font-bold text-slate-900">
                 {t('addChildModalTitle')}
               </h3>
@@ -1990,129 +2207,135 @@ export default function PortalObservationTab({
               </button>
             </div>
 
-            {addChildError && (
-              <div className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-700 flex items-center gap-2">
-                <AlertCircle className="w-4 h-4 shrink-0" />
-                <span>{addChildError}</span>
-              </div>
-            )}
+            <div className="flex-1 overflow-y-auto min-h-0 pr-1 py-4 space-y-4">
+              {addChildError && (
+                <div className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-700 flex items-center gap-2">
+                  <AlertCircle className="w-4 h-4 shrink-0" />
+                  <span>{addChildError}</span>
+                </div>
+              )}
 
-            {/* Seksi Data Anak */}
-            <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/70 p-4">
-              <p className="text-xs font-bold uppercase tracking-wider text-slate-600">
-                1. {t('childSectionTitle')}
-              </p>
+              {/* Seksi Data Anak */}
+              <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/70 p-4">
+                <p className="text-xs font-bold uppercase tracking-wider text-slate-600">
+                  1. {t('childSectionTitle')}
+                </p>
 
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  {t('childNameLabel')}
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={childName}
-                  onChange={(e) =>
-                    setChildName(formatTitleCaseInput(e.target.value))
-                  }
-                  onBlur={() => setChildName((prev) => toTitleCase(prev))}
-                  placeholder="Contoh: Nadia Azzahra"
-                  className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  {t('selectClassLabel')}
-                </label>
-                {classes.length > 0 ? (
-                  <select
-                    value={selectedClassId}
-                    onChange={(e) => setSelectedClassId(e.target.value)}
-                    className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm"
-                  >
-                    {classes.map((cls) => (
-                      <option key={cls.id} value={cls.id}>
-                        {cls.class_name}
-                      </option>
-                    ))}
-                  </select>
-                ) : (
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    {t('childNameLabel')}
+                  </label>
                   <input
                     type="text"
                     required
-                    value={fallbackClassName}
-                    onChange={(e) => setFallbackClassName(e.target.value)}
-                    placeholder="Contoh: Explorer A"
-                    className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm"
-                  />
-                )}
-              </div>
-            </div>
-
-            {/* Seksi Wajib Data Orang Tua */}
-            <div className="space-y-3 rounded-xl border border-emerald-200 bg-emerald-50/40 p-4">
-              <div>
-                <p className="text-xs font-bold uppercase tracking-wider text-emerald-800 flex items-center gap-1.5">
-                  <Users className="w-3.5 h-3.5" />
-                  2. {t('parentSectionTitle')}
-                </p>
-                <p className="text-[11px] text-emerald-700 mt-0.5">
-                  {t('parentSectionNote')}
-                </p>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  {t('parentNameLabel')}
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={parentName}
-                  onChange={(e) =>
-                    setParentName(formatTitleCaseInput(e.target.value))
-                  }
-                  onBlur={() => setParentName((prev) => toTitleCase(prev))}
-                  placeholder="Contoh: Ibu Rina (Wali Nadia)"
-                  className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm"
-                />
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    {t('parentEmailLabel')}
-                  </label>
-                  <input
-                    type="email"
-                    required
-                    value={parentEmail}
-                    onChange={(e) => setParentEmail(e.target.value)}
-                    placeholder="ortu@gmail.com"
+                    value={childName}
+                    onChange={(e) =>
+                      setChildName(formatTitleCaseInput(e.target.value))
+                    }
+                    onBlur={() => setChildName((prev) => toTitleCase(prev))}
+                    placeholder="Contoh: Nadia Azzahra"
                     className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm"
                   />
                 </div>
+
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    {t('parentPasswordLabel')}{' '}
+                    {t('selectClassLabel')}
+                  </label>
+                  {classes.length > 0 ? (
+                    <select
+                      value={selectedClassId}
+                      onChange={(e) => setSelectedClassId(e.target.value)}
+                      className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm"
+                    >
+                      {classes.map((cls) => (
+                        <option key={cls.id} value={cls.id}>
+                          {cls.class_name}
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <input
+                      type="text"
+                      required
+                      value={fallbackClassName}
+                      onChange={(e) => setFallbackClassName(e.target.value)}
+                      placeholder="Contoh: Explorer A"
+                      className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm"
+                    />
+                  )}
+                </div>
+              </div>
+
+              {/* Seksi Opsional Data Orang Tua */}
+              <div className="space-y-3 rounded-xl border border-emerald-200 bg-emerald-50/40 p-4">
+                <div>
+                  <p className="text-xs font-bold uppercase tracking-wider text-emerald-800 flex items-center gap-1.5">
+                    <Users className="w-3.5 h-3.5" />
+                    2. {t('parentSectionTitle')}
+                  </p>
+                  <p className="text-[11px] text-emerald-700 mt-0.5">
+                    {t('parentSectionNote')}
+                  </p>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    {t('parentNameLabel')}{' '}
                     <span className="font-normal text-slate-400">
                       ({isEn ? 'Optional' : 'Opsional'})
                     </span>
                   </label>
-                  <PasswordInput
-                    value={parentPassword}
-                    onChange={(e) => setParentPassword(e.target.value)}
-                    placeholder={
-                      isEn
-                        ? 'Leave blank for parent self-activation'
-                        : 'Kosongkan agar orang tua aktivasi mandiri'
+                  <input
+                    type="text"
+                    value={parentName}
+                    onChange={(e) =>
+                      setParentName(formatTitleCaseInput(e.target.value))
                     }
+                    onBlur={() => setParentName((prev) => toTitleCase(prev))}
+                    placeholder="Contoh: Ibu Rina (Wali Nadia)"
+                    className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm"
                   />
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      {t('parentEmailLabel')}{' '}
+                      <span className="font-normal text-slate-400">
+                        ({isEn ? 'Optional' : 'Opsional'})
+                      </span>
+                    </label>
+                    <input
+                      type="email"
+                      value={parentEmail}
+                      onChange={(e) => setParentEmail(e.target.value)}
+                      placeholder="ortu@gmail.com"
+                      className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      {t('parentPasswordLabel')}{' '}
+                      <span className="font-normal text-slate-400">
+                        ({isEn ? 'Optional' : 'Opsional'})
+                      </span>
+                    </label>
+                    <PasswordInput
+                      value={parentPassword}
+                      onChange={(e) => setParentPassword(e.target.value)}
+                      placeholder={
+                        isEn
+                          ? 'Leave blank for parent self-activation'
+                          : 'Kosongkan agar orang tua aktivasi mandiri'
+                      }
+                    />
+                  </div>
                 </div>
               </div>
             </div>
 
-            <div className="flex justify-end gap-2 pt-2">
+            <div className="shrink-0 flex justify-end gap-2 border-t border-slate-100 pt-3">
               <button
                 type="button"
                 onClick={() => setShowAddChild(false)}
@@ -2135,6 +2358,130 @@ export default function PortalObservationTab({
               </button>
             </div>
           </form>
+        </div>
+      )}
+
+      {/* Modal Carry-Over / Lanjutkan Siswa ke Semester Aktif */}
+      {showEnrollModal && (
+        <div
+          onClick={() => setShowEnrollModal(false)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 overflow-y-auto"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md max-h-[85dvh] rounded-2xl bg-white shadow-xl flex flex-col overflow-hidden"
+          >
+            <div className="shrink-0 flex items-center justify-between border-b border-slate-100 px-5 py-3.5">
+              <div>
+                <h3 className="text-base font-bold text-slate-900">
+                  {t('enrollModalTitle')}
+                </h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  {activeSemester === 1 ? t('semester1') : t('semester2')}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowEnrollModal(false)}
+                className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto min-h-0 px-5 py-4 space-y-3">
+              <p className="text-xs text-slate-600 leading-relaxed">
+                {t('enrollModalDesc')}
+              </p>
+
+              <div className="flex items-center justify-between text-xs pb-1 border-b border-slate-100">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setEnrollSelectedIds(
+                      enrollSelectedIds.length === carryOverCandidates.length
+                        ? []
+                        : carryOverCandidates.map((s) => s.id)
+                    )
+                  }
+                  className="font-semibold text-indigo-600 hover:underline"
+                >
+                  {enrollSelectedIds.length === carryOverCandidates.length
+                    ? isEn
+                      ? 'Unselect All'
+                      : 'Batal Pilih Semua'
+                    : isEn
+                      ? 'Select All'
+                      : 'Pilih Semua'}
+                </button>
+                <span className="text-slate-400">
+                  {enrollSelectedIds.length}/{carryOverCandidates.length}
+                </span>
+              </div>
+
+              <div className="space-y-2">
+                {carryOverCandidates.map((stu) => {
+                  const checked = enrollSelectedIds.includes(stu.id);
+                  return (
+                    <label
+                      key={stu.id}
+                      className={`flex items-center justify-between gap-3 rounded-xl border px-3.5 py-2.5 cursor-pointer transition ${
+                        checked
+                          ? 'border-indigo-200 bg-indigo-50/60'
+                          : 'border-slate-200 bg-white hover:bg-slate-50'
+                      }`}
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() =>
+                            setEnrollSelectedIds((prev) =>
+                              prev.includes(stu.id)
+                                ? prev.filter((id) => id !== stu.id)
+                                : [...prev, stu.id]
+                            )
+                          }
+                          className="h-4 w-4 rounded border-slate-300 text-indigo-600"
+                        />
+                        <div className="min-w-0">
+                          <p className="text-xs font-bold text-slate-900 truncate">
+                            {stu.student_name}
+                          </p>
+                          <p className="text-[11px] text-slate-500 truncate">
+                            {stu.class_name}
+                          </p>
+                        </div>
+                      </div>
+                    </label>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="shrink-0 flex justify-end gap-2 border-t border-slate-100 bg-slate-50/70 px-5 py-3.5">
+              <button
+                type="button"
+                onClick={() => setShowEnrollModal(false)}
+                className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-700"
+              >
+                {t('cancel')}
+              </button>
+              <button
+                type="button"
+                disabled={enrollSelectedIds.length === 0}
+                onClick={() => {
+                  enrollStudentsInSemester(enrollSelectedIds, activeSemester);
+                  setShowEnrollModal(false);
+                }}
+                className="inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold text-white disabled:opacity-50"
+                style={{ backgroundColor: themeColor }}
+              >
+                <CheckCircle2 className="w-3.5 h-3.5" />
+                {t('enrollConfirmBtn')}
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>

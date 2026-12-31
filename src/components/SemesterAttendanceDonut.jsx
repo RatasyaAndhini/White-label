@@ -1,28 +1,11 @@
 import { useMemo, useState } from 'react';
 import { useLanguage } from '../context/LanguageContext';
 import { getObservationDateString } from '../utils/date';
-import { formatMissionLabel } from '../utils/missions';
+import {
+  getSemesterFromDateStr,
+  resolveObservationSemesterNumber,
+} from '../utils/missions';
 import { normalizeAttendanceStatus } from '../utils/attendance';
-
-function normalizeSemesterFromText(raw) {
-  const val = String(raw || '').trim().toLowerCase();
-  if (!val) return null;
-  if (val.includes('1') || val.includes('ganjil') || val.includes('odd')) {
-    return 1;
-  }
-  if (val.includes('2') || val.includes('genap') || val.includes('even')) {
-    return 2;
-  }
-  return null;
-}
-
-function getSemesterFromDateStr(dateStr) {
-  const parts = String(dateStr || '').split('-');
-  const month = Number(parts[1]);
-  if (!month || Number.isNaN(month)) return 1;
-  // Juli–Desember => Semester 1, Januari–Juni => Semester 2
-  return month >= 7 ? 1 : 2;
-}
 
 function getInitialSemester() {
   const month = new Date().getMonth() + 1;
@@ -35,51 +18,22 @@ export default function SemesterAttendanceDonut({
   missions = [],
   studentId,
   size = 132,
-  showSwitcher = true,
+  showSwitcher = false,
+  semester,
   initialSemester,
 }) {
   const { t } = useLanguage();
-  const [selectedSemester, setSelectedSemester] = useState(
+  const [internalSemester, setInternalSemester] = useState(
     () => initialSemester || getInitialSemester()
   );
+  const selectedSemester =
+    semester === 1 || semester === 2 ? semester : internalSemester;
 
   // Hitung rekap per semester (deduped per tanggal)
   const semesterStats = useMemo(() => {
     const bySem = {
-      1: new Map(), // date -> status
+      1: new Map(), // session/date -> status
       2: new Map(),
-    };
-
-    const resolveSemesterForObs = (obs) => {
-      if (obs.project_id && obs.id) {
-        try {
-          const savedSem = localStorage.getItem(
-            `obs_sem_${obs.project_id}_${obs.id}`
-          );
-          const fromSaved = normalizeSemesterFromText(savedSem);
-          if (fromSaved) return fromSaved;
-        } catch {
-          // ignore storage errors
-        }
-      }
-      const mName = String(obs.mission_name || '').trim().toLowerCase();
-      if (mName && missions.length > 0) {
-        const matched = missions.find((m) => {
-          const full = formatMissionLabel(m).toLowerCase();
-          const title = String(m.title || '').trim().toLowerCase();
-          const num = String(m.mission_number || '').trim().toLowerCase();
-          return (
-            mName === full ||
-            (title && mName.includes(title)) ||
-            (num && (mName === num || mName.startsWith(`${num}:`)))
-          );
-        });
-        const fromMission = normalizeSemesterFromText(matched?.semester);
-        if (fromMission) return fromMission;
-      }
-      if (mName.includes('semester 1') || mName.includes('ganjil')) return 1;
-      if (mName.includes('semester 2') || mName.includes('genap')) return 2;
-      return getSemesterFromDateStr(getObservationDateString(obs));
     };
 
     // 1. Dari daily_attendance_records
@@ -101,7 +55,7 @@ export default function SemesterAttendanceDonut({
       if (studentId && o?.student_id !== studentId) continue;
       const d = getObservationDateString(o);
       if (!d || !o?.attendance_status) continue;
-      const sem = resolveSemesterForObs(o);
+      const sem = resolveObservationSemesterNumber(o, missions);
       const sessionKey = o?.session_number
         ? `session:${o.session_number}`
         : `date:${d}`;
@@ -129,10 +83,38 @@ export default function SemesterAttendanceDonut({
   const pct = (val) => (total > 0 ? Math.round((val / total) * 100) : 0);
 
   const segments = [
-    { key: 'Hadir', label: t('statusHadir'), value: counts.Hadir, color: '#059669' },
-    { key: 'Sakit', label: t('statusSakit'), value: counts.Sakit, color: '#0284c7' },
-    { key: 'Izin', label: t('statusIzin'), value: counts.Izin, color: '#d97706' },
-    { key: 'Alpha', label: t('statusAlpha'), value: counts.Alpha, color: '#e11d48' },
+    {
+      key: 'Hadir',
+      label: t('statusHadir'),
+      value: counts.Hadir,
+      color: '#059669',
+      cardCls: 'border-emerald-200/80 bg-emerald-50/60 text-emerald-900',
+      pctCls: 'text-emerald-700',
+    },
+    {
+      key: 'Sakit',
+      label: t('statusSakit'),
+      value: counts.Sakit,
+      color: '#0284c7',
+      cardCls: 'border-sky-200/80 bg-sky-50/60 text-sky-900',
+      pctCls: 'text-sky-700',
+    },
+    {
+      key: 'Izin',
+      label: t('statusIzin'),
+      value: counts.Izin,
+      color: '#d97706',
+      cardCls: 'border-amber-200/80 bg-amber-50/60 text-amber-900',
+      pctCls: 'text-amber-700',
+    },
+    {
+      key: 'Alpha',
+      label: t('statusAlpha'),
+      value: counts.Alpha,
+      color: '#e11d48',
+      cardCls: 'border-rose-200/80 bg-rose-50/60 text-rose-900',
+      pctCls: 'text-rose-700',
+    },
   ];
 
   const strokeWidth = Math.max(12, Math.round(size * 0.13));
@@ -159,11 +141,11 @@ export default function SemesterAttendanceDonut({
 
   return (
     <div className="space-y-4">
-      {showSwitcher && (
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <p className="text-xs font-bold uppercase tracking-wider text-slate-600">
-            {t('attendancePercentage')}
-          </p>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-xs font-bold uppercase tracking-wider text-slate-600">
+          {t('attendancePercentage')} — {selectedSemester === 1 ? t('semester1') : t('semester2')}
+        </p>
+        {showSwitcher && !(semester === 1 || semester === 2) && (
           <div className="inline-flex rounded-xl bg-slate-100 p-0.5">
             {[1, 2].map((sem) => {
               const activeSem = selectedSemester === sem;
@@ -171,7 +153,7 @@ export default function SemesterAttendanceDonut({
                 <button
                   key={sem}
                   type="button"
-                  onClick={() => setSelectedSemester(sem)}
+                  onClick={() => setInternalSemester(sem)}
                   className={`btn-tactile rounded-lg px-3 py-1 text-xs font-semibold ${
                     activeSem
                       ? 'bg-white text-slate-900 shadow-xs'
@@ -183,8 +165,8 @@ export default function SemesterAttendanceDonut({
               );
             })}
           </div>
-        </div>
-      )}
+        )}
+      </div>
 
       <div className="flex flex-col sm:flex-row items-center gap-5">
         {/* SVG Donut Chart */}
@@ -239,26 +221,31 @@ export default function SemesterAttendanceDonut({
           </div>
         </div>
 
-        {/* Legenda & Rincian Lengkap (Selalu tampil ke-4 status) */}
-        <div className="flex-1 w-full space-y-2">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+        {/* Legenda & Rincian Lengkap (Selalu tampil ke-4 status dengan hierarki 0x & 0% jelas) */}
+        <div className="flex-1 w-full space-y-2.5">
+          <div className="grid grid-cols-2 gap-2.5">
             {segments.map((seg) => (
               <div
                 key={seg.key}
-                className="flex items-center justify-between gap-2 rounded-xl border border-slate-200/80 bg-slate-50/70 px-3 py-2 text-xs"
+                className={`rounded-xl border px-3.5 py-2.5 flex items-center justify-between gap-2 ${seg.cardCls}`}
               >
                 <div className="flex items-center gap-2 min-w-0">
                   <span
                     className="w-2.5 h-2.5 rounded-full shrink-0"
                     style={{ backgroundColor: seg.color }}
                   />
-                  <span className="font-semibold text-slate-700 truncate">
+                  <span className="text-xs font-semibold truncate">
                     {seg.label}
                   </span>
                 </div>
-                <span className="font-bold text-slate-900 shrink-0 tabular-nums">
-                  {pct(seg.value)}% ({seg.value}x)
-                </span>
+                <div className="text-right shrink-0 tabular-nums">
+                  <p className="text-sm font-extrabold leading-tight">
+                    {seg.value}x
+                  </p>
+                  <p className={`text-[11px] font-semibold leading-tight ${seg.pctCls}`}>
+                    {pct(seg.value)}%
+                  </p>
+                </div>
               </div>
             ))}
           </div>

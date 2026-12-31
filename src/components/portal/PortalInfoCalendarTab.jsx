@@ -53,6 +53,7 @@ export default function PortalInfoCalendarTab({
   themeColor,
   announcements = [],
   events = [],
+  activeSemester = 1,
   canEdit = false,
   authorName = 'Admin Sekolah',
   onAnnouncementAdded,
@@ -63,7 +64,7 @@ export default function PortalInfoCalendarTab({
   onEventDeleted,
   isPreview = false,
 }) {
-  const { lang } = useLanguage();
+  const { lang, t } = useLanguage();
   const isEn = lang === 'EN';
 
   // Calendar state
@@ -77,8 +78,59 @@ export default function PortalInfoCalendarTab({
   const [annCategory, setAnnCategory] = useState('Info Umum');
   const [annContent, setAnnContent] = useState('');
   const [annPinned, setAnnPinned] = useState(false);
+  const [annScope, setAnnScope] = useState(() => String(activeSemester));
   const [submittingAnn, setSubmittingAnn] = useState(false);
   const [annError, setAnnError] = useState('');
+
+  const [annSemMap, setAnnSemMap] = useState(() => {
+    if (!projectId || isPreview) return {};
+    try {
+      const raw = localStorage.getItem(`ann_sem_${projectId}`);
+      return raw ? JSON.parse(raw) : {};
+    } catch {
+      return {};
+    }
+  });
+
+  const [evSemMap, setEvSemMap] = useState(() => {
+    if (!projectId || isPreview) return {};
+    try {
+      const raw = localStorage.getItem(`cal_sem_${projectId}`);
+      return raw ? JSON.parse(raw) : {};
+    } catch {
+      return {};
+    }
+  });
+
+  const persistAnnSemester = (id, scopeVal) => {
+    if (!id) return;
+    setAnnSemMap((prev) => {
+      const next = { ...prev, [id]: scopeVal };
+      if (projectId && !isPreview) {
+        try {
+          localStorage.setItem(`ann_sem_${projectId}`, JSON.stringify(next));
+        } catch {
+          // ignore
+        }
+      }
+      return next;
+    });
+  };
+
+  const persistEvSemester = (id, semNum) => {
+    if (!id) return;
+    setEvSemMap((prev) => {
+      const next = { ...prev, [id]: semNum };
+      if (projectId && !isPreview) {
+        try {
+          localStorage.setItem(`cal_sem_${projectId}`, JSON.stringify(next));
+        } catch {
+          // ignore
+        }
+      }
+      return next;
+    });
+  };
 
   // Calendar Event Modal state
   const [showEventModal, setShowEventModal] = useState(false);
@@ -102,21 +154,28 @@ export default function PortalInfoCalendarTab({
   const daysHeader = isEn ? DAYS_EN : DAYS_ID;
 
   const sortedAnnouncements = useMemo(() => {
-    return [...announcements].sort((a, b) => {
-      if (a.is_pinned !== b.is_pinned) return a.is_pinned ? -1 : 1;
-      return (
-        new Date(b.published_at).getTime() - new Date(a.published_at).getTime()
-      );
-    });
-  }, [announcements]);
+    return [...announcements]
+      .filter((a) => {
+        const scope = annSemMap[a?.id] || '1';
+        return scope === 'ALL' || Number(scope) === activeSemester;
+      })
+      .sort((a, b) => {
+        if (a.is_pinned !== b.is_pinned) return a.is_pinned ? -1 : 1;
+        return (
+          new Date(b.published_at).getTime() -
+          new Date(a.published_at).getTime()
+        );
+      });
+  }, [announcements, activeSemester, annSemMap]);
 
   const filteredEvents = useMemo(() => {
-    const list =
-      typeFilter === 'ALL'
-        ? events
-        : events.filter((ev) => ev.event_type === typeFilter);
+    const list = events.filter((ev) => {
+      if (typeFilter !== 'ALL' && ev.event_type !== typeFilter) return false;
+      const sem = evSemMap[ev?.id] ? Number(evSemMap[ev.id]) : 1;
+      return sem === activeSemester;
+    });
     return [...list].sort((a, b) => a.event_date.localeCompare(b.event_date));
-  }, [events, typeFilter]);
+  }, [events, typeFilter, activeSemester, evSemMap]);
 
   // Announcement Handlers
   const openCreateAnn = () => {
@@ -125,6 +184,7 @@ export default function PortalInfoCalendarTab({
     setAnnCategory('Info Umum');
     setAnnContent('');
     setAnnPinned(false);
+    setAnnScope(String(activeSemester));
     setAnnError('');
     setShowAnnModal(true);
   };
@@ -135,6 +195,7 @@ export default function PortalInfoCalendarTab({
     setAnnCategory(item.category || 'Info Umum');
     setAnnContent(item.content || '');
     setAnnPinned(Boolean(item.is_pinned));
+    setAnnScope(annSemMap[item?.id] || '1');
     setAnnError('');
     setShowAnnModal(true);
   };
@@ -186,6 +247,7 @@ export default function PortalInfoCalendarTab({
           .select()
           .single();
         if (error) throw error;
+        persistAnnSemester(data?.id, annScope);
         onAnnouncementUpdated?.(data);
       } else {
         const { data, error } = await supabase
@@ -201,6 +263,7 @@ export default function PortalInfoCalendarTab({
           .select()
           .single();
         if (error) throw error;
+        persistAnnSemester(data?.id, annScope);
         onAnnouncementAdded?.(data);
       }
       setShowAnnModal(false);
@@ -301,6 +364,7 @@ export default function PortalInfoCalendarTab({
           .select()
           .single();
         if (error) throw error;
+        persistEvSemester(data?.id, activeSemester);
         onEventUpdated?.(data);
       } else {
         const { data, error } = await supabase
@@ -309,6 +373,7 @@ export default function PortalInfoCalendarTab({
           .select()
           .single();
         if (error) throw error;
+        persistEvSemester(data?.id, activeSemester);
         onEventAdded?.(data);
       }
       setShowEventModal(false);
@@ -345,7 +410,9 @@ export default function PortalInfoCalendarTab({
           </h2>
           <p className="text-sm text-slate-500 mt-0.5">
             {canEdit
-              ? 'Kelola pengumuman resmi sekolah dan agenda akademik 1 semester dalam satu tampilan.'
+              ? isEn
+                ? 'Manage official school announcements and 1-semester academic events in one view.'
+                : 'Kelola pengumuman resmi sekolah dan agenda akademik 1 semester dalam satu tampilan.'
               : isEn
                 ? 'View official school announcements and 1-semester academic calendar.'
                 : 'Pantau papan pengumuman sekolah serta jadwal libur, ujian, dan acara selama satu semester.'}
@@ -360,7 +427,7 @@ export default function PortalInfoCalendarTab({
               className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50 shadow-xs transition"
             >
               <Plus className="w-3.5 h-3.5 text-indigo-600" />
-              + Buat Pengumuman
+              {isEn ? '+ New Announcement' : '+ Buat Pengumuman'}
             </button>
             <button
               type="button"
@@ -369,7 +436,7 @@ export default function PortalInfoCalendarTab({
               style={{ backgroundColor: themeColor }}
             >
               <Plus className="w-3.5 h-3.5" />
-              + Tambah Agenda
+              {isEn ? '+ Add Event' : '+ Tambah Agenda'}
             </button>
           </div>
         )}
@@ -714,7 +781,13 @@ export default function PortalInfoCalendarTab({
           >
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <h3 className="text-base font-bold text-slate-900">
-                {editingAnn ? 'Edit Pengumuman' : 'Buat Pengumuman Baru'}
+                {editingAnn
+                  ? isEn
+                    ? 'Edit Announcement'
+                    : 'Edit Pengumuman'
+                  : isEn
+                    ? 'Create Announcement'
+                    : 'Buat Pengumuman Baru'}
               </h3>
               <button
                 type="button"
@@ -734,21 +807,25 @@ export default function PortalInfoCalendarTab({
 
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Judul Pengumuman
+                {isEn ? 'Announcement Title' : 'Judul Pengumuman'}
               </label>
               <input
                 type="text"
                 required
                 value={annTitle}
                 onChange={(e) => setAnnTitle(e.target.value)}
-                placeholder="Contoh: Jadwal Pembagian Rapor Semester Ganjil"
+                placeholder={
+                  isEn
+                    ? 'Example: Semester Report Card Schedule'
+                    : 'Contoh: Jadwal Pembagian Rapor Semester Ganjil'
+                }
                 className="w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm"
               />
             </div>
 
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Kategori
+                {isEn ? 'Category' : 'Kategori'}
               </label>
               <select
                 value={annCategory}
@@ -765,14 +842,18 @@ export default function PortalInfoCalendarTab({
 
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Isi Pengumuman
+                {isEn ? 'Announcement Content' : 'Isi Pengumuman'}
               </label>
               <textarea
                 rows={4}
                 required
                 value={annContent}
                 onChange={(e) => setAnnContent(e.target.value)}
-                placeholder="Tulis informasi lengkap untuk guru dan orang tua..."
+                placeholder={
+                  isEn
+                    ? 'Write complete information for teachers and parents...'
+                    : 'Tulis informasi lengkap untuk guru dan orang tua...'
+                }
                 className="w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm"
               />
             </div>
@@ -784,8 +865,25 @@ export default function PortalInfoCalendarTab({
                 onChange={(e) => setAnnPinned(e.target.checked)}
                 className="h-4 w-4 rounded border-slate-300 text-indigo-600"
               />
-              Sematkan di paling atas papan pengumuman
+              {isEn
+                ? 'Pin to top of announcement board'
+                : 'Sematkan di paling atas papan pengumuman'}
             </label>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                {t('announcementScopeLabel')}
+              </label>
+              <select
+                value={annScope}
+                onChange={(e) => setAnnScope(e.target.value)}
+                className="w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm bg-white"
+              >
+                <option value="ALL">{t('crossSemesterOption')}</option>
+                <option value="1">{t('semester1')}</option>
+                <option value="2">{t('semester2')}</option>
+              </select>
+            </div>
 
             <div className="flex justify-end gap-2 pt-2">
               <button
@@ -793,7 +891,7 @@ export default function PortalInfoCalendarTab({
                 onClick={() => setShowAnnModal(false)}
                 className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-700"
               >
-                Batal
+                {t('cancel')}
               </button>
               <button
                 type="submit"
@@ -804,7 +902,7 @@ export default function PortalInfoCalendarTab({
                 {submittingAnn && (
                   <Loader2 className="w-3.5 h-3.5 animate-spin" />
                 )}
-                Simpan Pengumuman
+                {isEn ? 'Save Announcement' : 'Simpan Pengumuman'}
               </button>
             </div>
           </form>
@@ -825,8 +923,12 @@ export default function PortalInfoCalendarTab({
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <h3 className="text-base font-bold text-slate-900">
                 {editingEvent
-                  ? 'Edit Agenda Akademik'
-                  : 'Tambah Agenda Semester'}
+                  ? isEn
+                    ? 'Edit Academic Event'
+                    : 'Edit Agenda Akademik'
+                  : isEn
+                    ? 'Add Semester Event'
+                    : 'Tambah Agenda Semester'}
               </h3>
               <button
                 type="button"
@@ -846,21 +948,25 @@ export default function PortalInfoCalendarTab({
 
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Judul Agenda
+                {isEn ? 'Event Title' : 'Judul Agenda'}
               </label>
               <input
                 type="text"
                 required
                 value={evTitle}
                 onChange={(e) => setEvTitle(e.target.value)}
-                placeholder="Contoh: Ujian Tengah Semester"
+                placeholder={
+                  isEn
+                    ? 'Example: Midterm Examination'
+                    : 'Contoh: Ujian Tengah Semester'
+                }
                 className="w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm"
               />
             </div>
 
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Kategori Agenda
+                {isEn ? 'Event Category' : 'Kategori Agenda'}
               </label>
               <select
                 value={evType}
@@ -878,7 +984,7 @@ export default function PortalInfoCalendarTab({
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Tanggal Mulai
+                  {isEn ? 'Start Date' : 'Tanggal Mulai'}
                 </label>
                 <input
                   type="date"
@@ -890,7 +996,7 @@ export default function PortalInfoCalendarTab({
               </div>
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Tanggal Selesai (Opsional)
+                  {isEn ? 'End Date (Optional)' : 'Tanggal Selesai (Opsional)'}
                 </label>
                 <input
                   type="date"
@@ -903,13 +1009,17 @@ export default function PortalInfoCalendarTab({
 
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Keterangan (Opsional)
+                {isEn ? 'Notes (Optional)' : 'Keterangan (Opsional)'}
               </label>
               <textarea
                 rows={2}
                 value={evDesc}
                 onChange={(e) => setEvDesc(e.target.value)}
-                placeholder="Detail lokasi atau catatan agenda..."
+                placeholder={
+                  isEn
+                    ? 'Location details or event notes...'
+                    : 'Detail lokasi atau catatan agenda...'
+                }
                 className="w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm"
               />
             </div>
@@ -920,7 +1030,7 @@ export default function PortalInfoCalendarTab({
                 onClick={() => setShowEventModal(false)}
                 className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-700"
               >
-                Batal
+                {t('cancel')}
               </button>
               <button
                 type="submit"
@@ -931,7 +1041,7 @@ export default function PortalInfoCalendarTab({
                 {submittingEv && (
                   <Loader2 className="w-3.5 h-3.5 animate-spin" />
                 )}
-                Simpan Agenda
+                {isEn ? 'Save Event' : 'Simpan Agenda'}
               </button>
             </div>
           </form>

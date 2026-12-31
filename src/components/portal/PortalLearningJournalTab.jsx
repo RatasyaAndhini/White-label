@@ -17,7 +17,14 @@ import SchoolLogo from '../SchoolLogo';
 import SemesterAttendanceDonut from '../SemesterAttendanceDonut';
 import { useLanguage } from '../../context/LanguageContext';
 import { getObservationDateString } from '../../utils/date';
-import { normalizeAttendanceStatus } from '../../utils/attendance';
+import {
+  getSemesterFromDateStr,
+  resolveObservationSemesterNumber,
+} from '../../utils/missions';
+import {
+  isDefaultAttendanceNote,
+  normalizeAttendanceStatus,
+} from '../../utils/attendance';
 
 const DEFAULT_OBJECTIVES = [
   'Mengembangkan kemampuan berpikir kritis, kreativitas rekayasa, dan inovasi digital melalui proyek STEM berbasis misi.',
@@ -62,6 +69,8 @@ export default function PortalLearningJournalTab({
   schoolName,
   logoUrl,
   themeColor,
+  classes = [],
+  selectedClass = 'ALL',
   students,
   observations,
   missions = [],
@@ -69,34 +78,134 @@ export default function PortalLearningJournalTab({
   journals = [],
   onJournalSaved,
   selectedStudentId: externalStudentId,
+  selectedSemester: externalSemester,
+  onSemesterChange,
   hideStudentSelector = false,
   hideHeaderActions = false,
   hideAttendanceSection = false,
   isPreview = false,
 }) {
-  const { t } = useLanguage();
+  const { lang, t } = useLanguage();
+  const isEn = lang === 'EN';
   const [internalStudentId, setInternalStudentId] = useState(
     students[0]?.id || ''
   );
+  const [internalSemester, setInternalSemester] = useState(1);
+
+  const activeSemester =
+    externalSemester === 1 || externalSemester === 2
+      ? externalSemester
+      : internalSemester;
+
+  const handleSemesterSelect = (sem) => {
+    if (onSemesterChange) {
+      onSemesterChange(sem);
+    } else {
+      setInternalSemester(sem);
+    }
+  };
+
+  const selectedClassObj = useMemo(() => {
+    if (!selectedClass || selectedClass === 'ALL') return null;
+    const target = String(selectedClass).trim().toLowerCase();
+    return (
+      classes.find(
+        (c) =>
+          c.id === selectedClass ||
+          String(c.class_name || '').trim().toLowerCase() === target
+      ) || null
+    );
+  }, [classes, selectedClass]);
+
+  const filteredStudents = useMemo(() => {
+    const list = students ?? [];
+    let semMap = {};
+    if (!isPreview && projectId) {
+      try {
+        const raw = localStorage.getItem(`student_sem_${projectId}`);
+        semMap = raw ? JSON.parse(raw) : {};
+      } catch {
+        semMap = {};
+      }
+    }
+
+    return list.filter((s) => {
+      if (!s) return false;
+      // 1. Filter ketat per kelas (class_id bila tersedia, atau exact class_name)
+      if (selectedClass && selectedClass !== 'ALL') {
+        const targetName = String(
+          selectedClassObj?.class_name || selectedClass
+        )
+          .trim()
+          .toLowerCase();
+        if (selectedClassObj?.id && s.class_id) {
+          if (s.class_id !== selectedClassObj.id) return false;
+        } else if (
+          String(s.class_name || '').trim().toLowerCase() !== targetName
+        ) {
+          return false;
+        }
+      }
+
+      // 2. Filter per semester aktif (skip untuk mode preview/hideStudentSelector)
+      if (isPreview || hideStudentSelector) return true;
+      const hasObsInSem = (observations ?? []).some(
+        (o) =>
+          o?.student_id === s.id &&
+          resolveObservationSemesterNumber(o, missions) === activeSemester
+      );
+      if (hasObsInSem) return true;
+      const tagged = semMap[s.id];
+      if (Array.isArray(tagged)) return tagged.includes(activeSemester);
+      if (tagged) return Number(tagged) === activeSemester;
+      return activeSemester === 1;
+    });
+  }, [
+    students,
+    selectedClass,
+    selectedClassObj,
+    isPreview,
+    hideStudentSelector,
+    projectId,
+    observations,
+    missions,
+    activeSemester,
+  ]);
 
   const activeStudentId =
-    externalStudentId || internalStudentId || students[0]?.id;
+    externalStudentId || internalStudentId || filteredStudents[0]?.id;
 
   const student = useMemo(
-    () => students.find((s) => s.id === activeStudentId) || students[0],
-    [students, activeStudentId]
+    () =>
+      filteredStudents.find((s) => s.id === activeStudentId) ||
+      filteredStudents[0] ||
+      null,
+    [filteredStudents, activeStudentId]
   );
 
   const studentObservations = useMemo(() => {
     if (!student) return [];
     return observations
-      .filter((o) => o.student_id === student.id)
+      .filter(
+        (o) =>
+          o.student_id === student.id &&
+          resolveObservationSemesterNumber(o, missions) === activeSemester
+      )
       .sort((a, b) =>
         String(getObservationDateString(b)).localeCompare(
           String(getObservationDateString(a))
         )
       );
-  }, [observations, student]);
+  }, [observations, student, missions, activeSemester]);
+
+  const semesterAttendanceRecords = useMemo(() => {
+    if (!student) return [];
+    return (attendanceRecords ?? []).filter((r) => {
+      if (r?.student_id !== student.id) return false;
+      const d = String(r?.attendance_date || '').slice(0, 10);
+      return d ? getSemesterFromDateStr(d) === activeSemester : false;
+    });
+  }, [attendanceRecords, student, activeSemester]);
 
   const latestObservation = studentObservations[0] || null;
 
@@ -104,8 +213,7 @@ export default function PortalLearningJournalTab({
   const autoAttendanceRecap = useMemo(() => {
     if (!student) return { Hadir: 0, Sakit: 0, Izin: 0, Alpha: 0 };
     const statusBySession = {};
-    for (const r of attendanceRecords) {
-      if (r.student_id !== student.id) continue;
+    for (const r of semesterAttendanceRecords) {
       const d = String(r.attendance_date || '').slice(0, 10);
       if (d && r.status) {
         const normalized = normalizeAttendanceStatus(r.status, '');
@@ -134,7 +242,7 @@ export default function PortalLearningJournalTab({
       if (totals[st] !== undefined) totals[st] += 1;
     });
     return totals;
-  }, [student, studentObservations, attendanceRecords]);
+  }, [student, studentObservations, semesterAttendanceRecords]);
 
   // Override manual opsional (tersimpan per siswa di localStorage)
   const overrideStorageKey =
@@ -154,11 +262,26 @@ export default function PortalLearningJournalTab({
 
   const displayAttendance = manualAttendanceOverride || autoAttendanceRecap;
 
-  // Gabungkan ringkasan observasi menjadi narasi rapi
+  // Gabungkan ringkasan observasi menjadi narasi rapi (deduped per pertemuan & tanpa template absensi harian)
   const buildObservationSummaryText = () => {
-    const withNotes = studentObservations.filter(
-      (o) => o.observation_notes && o.observation_notes.trim().length > 0
+    const bySession = new Map();
+    const sorted = [...studentObservations].sort(
+      (a, b) =>
+        new Date(a?.updated_at || a?.observation_date || 0).getTime() -
+        new Date(b?.updated_at || b?.observation_date || 0).getTime()
     );
+    for (const o of sorted) {
+      const note = String(o?.observation_notes || '').trim();
+      if (!note || isDefaultAttendanceNote(note)) continue;
+      const d = getObservationDateString(o);
+      const key = o?.session_number
+        ? `session:${o.session_number}`
+        : d
+          ? `date:${d}`
+          : String(o?.id || Math.random());
+      bySession.set(key, o);
+    }
+    const withNotes = Array.from(bySession.values()).reverse();
     if (withNotes.length === 0) return '';
     return withNotes
       .slice(0, 6)
@@ -174,28 +297,42 @@ export default function PortalLearningJournalTab({
     return journals.find((j) => j.student_id === student.id) || null;
   }, [journals, student]);
 
-  // Display values (saved journal -> fallback defaults)
+  // Display values (mengikuti semester aktif & bahasa aktif)
   const displayFacilitator =
-    savedJournal?.facilitator_name || `Tim Tutor ${schoolName}`;
-  const displaySemester =
-    savedJournal?.semester || 'Semester Ganjil 2026/2027';
+    savedJournal?.facilitator_name ||
+    (isEn ? `${schoolName} Tutor Team` : `Tim Tutor ${schoolName}`);
+  const defaultSemText =
+    activeSemester === 1
+      ? `${t('semester1')} (${isEn ? 'Odd' : 'Ganjil'})`
+      : `${t('semester2')} (${isEn ? 'Even' : 'Genap'})`;
+  const displaySemester = defaultSemText;
+  const hasSemesterRecords =
+    studentObservations.length > 0 || semesterAttendanceRecords.length > 0;
   const displayObjectives =
-    Array.isArray(savedJournal?.learning_objectives) &&
-    savedJournal.learning_objectives.length > 0
-      ? savedJournal.learning_objectives
-      : Array.isArray(latestObservation?.learning_objectives) &&
-          latestObservation.learning_objectives.length > 0
-        ? latestObservation.learning_objectives
-        : DEFAULT_OBJECTIVES;
+    Array.isArray(latestObservation?.learning_objectives) &&
+    latestObservation.learning_objectives.length > 0
+      ? latestObservation.learning_objectives
+      : hasSemesterRecords &&
+          Array.isArray(savedJournal?.learning_objectives) &&
+          savedJournal.learning_objectives.length > 0
+        ? savedJournal.learning_objectives
+        : hasSemesterRecords
+          ? DEFAULT_OBJECTIVES
+          : [];
   const displaySkills =
     Array.isArray(savedJournal?.skills_data) &&
     savedJournal.skills_data.length > 0
       ? savedJournal.skills_data
       : DEFAULT_SKILLS_RUBRIC;
-  const displayNotes =
-    savedJournal?.additional_notes ??
-    latestObservation?.observation_notes ??
-    '';
+  const semesterSummaryNotes = buildObservationSummaryText();
+  const rawSavedJournalNotes = String(savedJournal?.additional_notes || '').trim();
+  const displayNotes = semesterSummaryNotes
+    ? semesterSummaryNotes
+    : studentObservations.length > 0 &&
+        rawSavedJournalNotes &&
+        !isDefaultAttendanceNote(rawSavedJournalNotes)
+      ? rawSavedJournalNotes
+      : '';
 
   // Edit mode state
   const [isEditing, setIsEditing] = useState(false);
@@ -300,14 +437,37 @@ export default function PortalLearningJournalTab({
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
-          {!hideStudentSelector && students.length > 0 && (
+          {!(externalSemester === 1 || externalSemester === 2) && (
+            <div className="inline-flex rounded-xl border border-slate-200 bg-slate-100 p-0.5">
+              {[1, 2].map((sem) => {
+                const activeSem = activeSemester === sem;
+                return (
+                  <button
+                    key={sem}
+                    type="button"
+                    disabled={isEditing}
+                    onClick={() => handleSemesterSelect(sem)}
+                    className={`btn-tactile rounded-lg px-3 py-1.5 text-xs font-semibold transition disabled:opacity-60 ${
+                      activeSem
+                        ? 'bg-white text-slate-900 shadow-xs'
+                        : 'text-slate-500 hover:text-slate-800'
+                    }`}
+                  >
+                    {sem === 1 ? t('semester1') : t('semester2')}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          {!hideStudentSelector && filteredStudents.length > 0 && (
             <select
               disabled={isEditing}
               value={student?.id || ''}
               onChange={(e) => setInternalStudentId(e.target.value)}
               className="rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 disabled:opacity-60"
             >
-              {students.map((s) => (
+              {filteredStudents.map((s) => (
                 <option key={s.id} value={s.id}>
                   {s.student_name} — {s.class_name}
                 </option>
@@ -348,7 +508,13 @@ export default function PortalLearningJournalTab({
 
       {!student ? (
         <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-10 text-center text-sm text-slate-500">
-          Belum ada siswa terdaftar untuk ditampilkan di Learning Journal.
+          {selectedClass && selectedClass !== 'ALL'
+            ? isEn
+              ? `No students registered in ${selectedClass} for Semester ${activeSemester} yet.`
+              : `Belum ada siswa di kelas ${selectedClass} pada Semester ${activeSemester}.`
+            : isEn
+              ? 'No students registered to display in Learning Journal yet.'
+              : 'Belum ada siswa terdaftar untuk ditampilkan di Learning Journal.'}
         </div>
       ) : isEditing ? (
         /* ============================================================
@@ -649,6 +815,14 @@ export default function PortalLearningJournalTab({
             </div>
           </div>
 
+          {/* Empty state jika semester aktif belum memiliki data */}
+          {studentObservations.length === 0 &&
+            semesterAttendanceRecords.length === 0 && (
+              <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50/70 px-4 py-3 text-xs text-slate-500 text-center">
+                {t('noSemesterDataBanner')}
+              </div>
+            )}
+
           {/* Rekap Kehadiran Siswa (Otomatis dari Absensi & Observasi) */}
           {!hideAttendanceSection && (
           <div className="space-y-2.5">
@@ -707,10 +881,12 @@ export default function PortalLearningJournalTab({
             </div>
             <div className="rounded-xl border border-slate-200 bg-white p-4">
               <SemesterAttendanceDonut
-                observations={observations}
-                attendanceRecords={attendanceRecords}
+                observations={studentObservations}
+                attendanceRecords={semesterAttendanceRecords}
                 missions={missions}
                 studentId={student.id}
+                semester={activeSemester}
+                showSwitcher={false}
                 size={124}
               />
             </div>
@@ -727,14 +903,23 @@ export default function PortalLearningJournalTab({
             <div className="flex items-center gap-2">
               <Award className="w-4 h-4" style={{ color: themeColor }} />
               <h4 className="text-xs font-bold uppercase tracking-wider text-slate-800">
-                {t('learningObjectives')} ({latestObservation?.mission_name || 'Misi 1'})
+                {t('learningObjectives')}
+                {latestObservation?.mission_name
+                  ? ` (${latestObservation.mission_name})`
+                  : ''}
               </h4>
             </div>
-            <ul className="list-disc pl-5 space-y-1 text-sm text-slate-700">
-              {displayObjectives.map((obj, idx) => (
-                <li key={idx}>{obj}</li>
-              ))}
-            </ul>
+            {displayObjectives.length === 0 ? (
+              <p className="text-sm text-slate-400 italic">
+                {t('noSemesterObjectives')}
+              </p>
+            ) : (
+              <ul className="list-disc pl-5 space-y-1 text-sm text-slate-700">
+                {displayObjectives.map((obj, idx) => (
+                  <li key={idx}>{obj}</li>
+                ))}
+              </ul>
+            )}
           </div>
 
           <div className="overflow-x-auto">
@@ -764,16 +949,20 @@ export default function PortalLearningJournalTab({
             </table>
           </div>
 
-          {displayNotes && (
-            <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
-              <p className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-1.5">
-                {t('facilitatorNote')} &amp; Hasil Observasi
-              </p>
+          <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
+            <p className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-1.5">
+              {t('facilitatorNote')}
+            </p>
+            {displayNotes ? (
               <p className="text-sm text-slate-700 leading-relaxed whitespace-pre-line">
                 {displayNotes}
               </p>
-            </div>
-          )}
+            ) : (
+              <p className="text-sm text-slate-400 italic">
+                {t('facilitatorNoteEmpty')}
+              </p>
+            )}
+          </div>
 
           {!displayNotes && studentObservations.length > 0 && (
             <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 space-y-2">

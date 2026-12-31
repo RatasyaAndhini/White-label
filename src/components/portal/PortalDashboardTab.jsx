@@ -17,6 +17,10 @@ import {
   getObservationDateString,
   isWorkday,
 } from '../../utils/date';
+import {
+  getSemesterFromDateStr,
+  resolveObservationSemesterNumber,
+} from '../../utils/missions';
 
 export default function PortalDashboardTab({
   role,
@@ -24,8 +28,10 @@ export default function PortalDashboardTab({
   themeColor,
   students,
   observations,
+  missions = [],
   lessonPlans = [],
   selectedClass,
+  activeSemester = 1,
   onNavigateTab,
   onQuickLogStudent,
 }) {
@@ -41,8 +47,18 @@ export default function PortalDashboardTab({
   const todayStr = getLocalDateString();
   const workday = isWorkday();
 
-  // Hitung jadwal hari ini langsung dari tabel lesson_plans Supabase
-  const todaySchedules = lessonPlans
+  const semesterLessonPlans = (lessonPlans ?? []).filter((p) => {
+    const d = String(p?.plan_date || '').slice(0, 10);
+    if (!d) return true;
+    return getSemesterFromDateStr(d) === activeSemester;
+  });
+
+  const semesterObservations = (observations ?? []).filter(
+    (o) => resolveObservationSemesterNumber(o, missions) === activeSemester
+  );
+
+  // Hitung jadwal hari ini langsung dari tabel lesson_plans Supabase (sesuai semester aktif)
+  const todaySchedules = semesterLessonPlans
     .filter((p) => {
       const planDateStr = String(p.plan_date || '').slice(0, 10);
       if (planDateStr !== todayStr) return false;
@@ -65,7 +81,7 @@ export default function PortalDashboardTab({
   weekEnd.setDate(weekStart.getDate() + 6);
   const weekStartStr = getLocalDateString(weekStart);
   const weekEndStr = getLocalDateString(weekEnd);
-  const weeklyLessonCount = lessonPlans.filter((p) => {
+  const weeklyLessonCount = semesterLessonPlans.filter((p) => {
     const d = String(p.plan_date || '').slice(0, 10);
     if (d < weekStartStr || d > weekEndStr) return false;
     if (selectedClass !== 'ALL' && p.class_name !== selectedClass) return false;
@@ -77,9 +93,9 @@ export default function PortalDashboardTab({
       ? students
       : students.filter((s) => s.class_name === selectedClass);
 
-  // Hitung siswa yang sudah diobservasi HARI INI (reset otomatis setiap hari kerja Senin-Jumat)
+  // Hitung siswa yang sudah diobservasi HARI INI (sesuai semester aktif)
   const observedTodayStudentIds = new Set(
-    observations
+    semesterObservations
       .filter(
         (o) =>
           getObservationDateString(o) === todayStr &&
@@ -131,9 +147,15 @@ export default function PortalDashboardTab({
       >
         <div className="relative z-10 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-6">
           <div className="flex-1 min-w-0">
-            <div className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-xs font-semibold backdrop-blur-xs mb-3">
-              <Sparkles className="w-3.5 h-3.5" />
-              {selectedClass === 'ALL' ? t('allClassesOverview') : selectedClass}
+            <div className="flex flex-wrap items-center gap-2 mb-3">
+              <div className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-xs font-semibold backdrop-blur-xs">
+                <Sparkles className="w-3.5 h-3.5" />
+                {selectedClass === 'ALL' ? t('allClassesOverview') : selectedClass}
+              </div>
+              <div className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-xs font-semibold backdrop-blur-xs">
+                <Calendar className="w-3.5 h-3.5" />
+                {activeSemester === 1 ? t('semester1') : t('semester2')}
+              </div>
             </div>
             <h2 className="text-2xl sm:text-3xl font-bold tracking-tight">
               {t('goodMorning')}, {greetingName}!

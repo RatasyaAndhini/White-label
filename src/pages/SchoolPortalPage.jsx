@@ -123,8 +123,25 @@ export default function SchoolPortalPage() {
   const [loggingIn, setLoggingIn] = useState(false);
 
   const [selectedClass, setSelectedClass] = useState('ALL');
+  const [activeSemester, setActiveSemester] = useState(() => {
+    try {
+      const saved = Number(localStorage.getItem(`school_semester_${slug}`));
+      return saved === 2 ? 2 : 1;
+    } catch {
+      return 1;
+    }
+  });
   const [activeTab, setActiveTab] = useState('dashboard');
   const [quickObserveStudentId, setQuickObserveStudentId] = useState(null);
+
+  useEffect(() => {
+    if (!slug) return;
+    try {
+      localStorage.setItem(`school_semester_${slug}`, String(activeSemester));
+    } catch {
+      // ignore
+    }
+  }, [slug, activeSemester]);
 
   // Sync session jika slug berubah
   useEffect(() => {
@@ -628,7 +645,9 @@ export default function SchoolPortalPage() {
       <div className="min-h-screen flex items-center justify-center bg-slate-50">
         <div className="flex flex-col items-center gap-3">
           <Loader2 className="w-7 h-7 animate-spin text-indigo-600" />
-          <p className="text-sm text-slate-500">Memuat Portal Sekolah...</p>
+          <p className="text-sm text-slate-500">
+            {isEn ? 'Loading School Portal...' : 'Memuat Portal Sekolah...'}
+          </p>
         </div>
       </div>
     );
@@ -640,7 +659,7 @@ export default function SchoolPortalPage() {
         <div className="max-w-md w-full rounded-2xl border border-slate-200 bg-white p-6 text-center space-y-3">
           <AlertCircle className="w-10 h-10 text-rose-500 mx-auto" />
           <h1 className="text-lg font-bold text-slate-900">
-            Portal Sekolah Tidak Ditemukan
+            {isEn ? 'School Portal Not Found' : 'Portal Sekolah Tidak Ditemukan'}
           </h1>
           <p className="text-sm text-slate-500">{error}</p>
           <Link
@@ -854,6 +873,27 @@ export default function SchoolPortalPage() {
           </div>
 
           <div className="flex items-center gap-2 sm:gap-2.5">
+            {/* Global Semester Selector (Semester 1 / Semester 2) */}
+            <div className="inline-flex rounded-xl border border-slate-200 bg-slate-100 p-0.5">
+              {[1, 2].map((sem) => {
+                const isActive = activeSemester === sem;
+                return (
+                  <button
+                    key={sem}
+                    type="button"
+                    onClick={() => setActiveSemester(sem)}
+                    className={`btn-tactile rounded-lg px-2.5 py-1 text-xs font-semibold whitespace-nowrap transition ${
+                      isActive
+                        ? 'bg-white text-slate-900 shadow-xs'
+                        : 'text-slate-500 hover:text-slate-800'
+                    }`}
+                  >
+                    {sem === 1 ? t('semester1') : t('semester2')}
+                  </button>
+                );
+              })}
+            </div>
+
             <select
               value={selectedClass}
               onChange={(e) => setSelectedClass(e.target.value)}
@@ -921,7 +961,9 @@ export default function SchoolPortalPage() {
         {subNavTabs.length === 0 && (
           <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-12 text-center">
             <p className="text-sm text-slate-600">
-              Belum ada modul Portal Sekolah yang diaktifkan pada project ini.
+              {isEn
+                ? 'No School Portal modules are enabled on this project yet.'
+                : 'Belum ada modul Portal Sekolah yang diaktifkan pada project ini.'}
             </p>
           </div>
         )}
@@ -934,8 +976,10 @@ export default function SchoolPortalPage() {
               themeColor={themeColor}
               students={students}
               observations={observations}
+              missions={curriculumMissions}
               lessonPlans={lessonPlans}
               selectedClass={selectedClass}
+              activeSemester={activeSemester}
               onNavigateTab={setActiveTab}
               onQuickLogStudent={handleQuickLogStudent}
             />
@@ -949,6 +993,7 @@ export default function SchoolPortalPage() {
             accounts={accounts}
             missions={curriculumMissions}
             selectedClass={selectedClass}
+            activeSemester={activeSemester}
             onSelectClass={setSelectedClass}
             canEditMissions={
               normalizedRole === 'ADMIN' || normalizedRole === 'GURU'
@@ -985,6 +1030,11 @@ export default function SchoolPortalPage() {
                 prev.map((m) => (m.id === updM.id ? updM : m))
               )
             }
+            onMissionDeleted={(missionId) =>
+              setCurriculumMissions((prev) =>
+                prev.filter((m) => m.id !== missionId)
+              )
+            }
           />
         )}
 
@@ -996,6 +1046,7 @@ export default function SchoolPortalPage() {
             missions={curriculumMissions}
             lessonPlans={lessonPlans}
             selectedClass={selectedClass}
+            activeSemester={activeSemester}
             authorId={schoolSession.id}
             authorName={schoolSession.full_name}
             onPlanAdded={(plan) =>
@@ -1036,12 +1087,14 @@ export default function SchoolPortalPage() {
         {activeTab === 'observation' && (
           <PortalObservationTab
             projectId={project.id}
+            schoolSlug={slug}
             themeColor={themeColor}
             classes={classes}
             missions={curriculumMissions}
             students={students}
             observations={observations}
             selectedClass={selectedClass}
+            activeSemester={activeSemester}
             initialObserveStudentId={quickObserveStudentId}
             onClearInitialObserve={() => setQuickObserveStudentId(null)}
             onStudentAdded={(newStu) =>
@@ -1058,6 +1111,13 @@ export default function SchoolPortalPage() {
               setStudents((prev) => prev.filter((s) => s.id !== stuId));
               setObservations((prev) =>
                 prev.filter((o) => o.student_id !== stuId)
+              );
+            }}
+            onObservationsDeleted={(obsIds = []) => {
+              if (!obsIds.length) return;
+              const idSet = new Set(obsIds);
+              setObservations((prev) =>
+                prev.filter((o) => !idSet.has(o.id))
               );
             }}
             onObservationSaved={(savedObs) => {
@@ -1082,11 +1142,15 @@ export default function SchoolPortalPage() {
             schoolName={project.school_name}
             logoUrl={project.logo_url}
             themeColor={themeColor}
+            classes={classes}
+            selectedClass={selectedClass}
             students={students}
             observations={observations}
             missions={curriculumMissions}
             attendanceRecords={attendanceRecords}
             journals={journals}
+            selectedSemester={activeSemester}
+            onSemesterChange={setActiveSemester}
             onJournalSaved={(savedJ) => {
               setJournals((prev) => {
                 const exists = prev.some(
@@ -1109,6 +1173,7 @@ export default function SchoolPortalPage() {
             themeColor={themeColor}
             announcements={announcements}
             events={calendarEvents}
+            activeSemester={activeSemester}
             canEdit={normalizedRole === 'ADMIN' || normalizedRole === 'GURU'}
             authorName={schoolSession.full_name}
             onAnnouncementAdded={(item) =>

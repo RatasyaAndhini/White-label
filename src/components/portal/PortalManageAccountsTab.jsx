@@ -452,7 +452,9 @@ export default function PortalManageAccountsTab({
       {/* Accounts Grid */}
       {filteredAccounts.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-10 text-center text-sm text-slate-500">
-          Belum ada akun untuk role ini. Klik &ldquo;{t('addAccountBtn')}&rdquo; untuk mendaftarkan akun baru.
+          {isEn
+            ? `No accounts for this role yet. Click "${t('addAccountBtn')}" to register a new account.`
+            : `Belum ada akun untuk role ini. Klik "${t('addAccountBtn')}" untuk mendaftarkan akun baru.`}
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">

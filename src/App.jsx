@@ -68,8 +68,8 @@ export default function App() {
             {/* Satu Pintu Masuk Resmi Portal Sekolah (Admin, Guru, & Orang Tua) */}
             <Route path="/s/:slug" element={<SchoolPortalPage />} />
 
-            {/* Redirect rute lama /p/:slug ke /s/:slug */}
-            <Route path="/p/:slug" element={<RedirectLegacyParentRoute />} />
+            {/* Rute Parent Portal (/p/:slug?student=... untuk akses rapor read-only atau login) */}
+            <Route path="/p/:slug" element={<ParentPortalPage />} />
             <Route
               path="/p/:slug/login"
               element={<RedirectLegacyParentRoute />}

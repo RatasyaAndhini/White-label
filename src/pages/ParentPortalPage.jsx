@@ -1,21 +1,23 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Link, Navigate, useNavigate, useParams } from 'react-router-dom';
+import {
+  Link,
+  Navigate,
+  useNavigate,
+  useParams,
+  useSearchParams,
+} from 'react-router-dom';
 import {
   AlertCircle,
   BookCheck,
   BookOpen,
   CalendarCheck2,
   CalendarRange,
-  CheckCircle2,
   Download,
   ExternalLink,
   FolderOpen,
   Globe,
-  Home,
   Loader2,
   LogOut,
-  MessageSquare,
-  Send,
   Sparkles,
   Trees,
 } from 'lucide-react';
@@ -25,11 +27,13 @@ import { useAuth } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
 import SemesterAttendanceDonut from '../components/SemesterAttendanceDonut';
 import SchoolLogo from '../components/SchoolLogo';
-import AttendanceDonutChart from '../components/AttendanceDonutChart';
 import LearningGardenVisual from '../components/portal/LearningGardenVisual';
 import PortalLearningJournalTab from '../components/portal/PortalLearningJournalTab';
 import PortalInfoCalendarTab from '../components/portal/PortalInfoCalendarTab';
-import { normalizeAttendanceStatus } from '../utils/attendance';
+import {
+  getSemesterFromDateStr,
+  resolveObservationSemesterNumber,
+} from '../utils/missions';
 
 function parseMissionNumber(missionName = 'Misi 1') {
   const match = String(missionName).match(/\d+/);
@@ -44,6 +48,8 @@ export default function ParentPortalPage({
   previewData = null,
 }) {
   const { slug, projectId } = useParams();
+  const [searchParams] = useSearchParams();
+  const sharedStudentId = searchParams.get('student') || '';
   const navigate = useNavigate();
   const { user, loading: authLoading, signOut } = useAuth();
   const { lang, toggleLanguage, t } = useLanguage();
@@ -62,9 +68,7 @@ export default function ParentPortalPage({
 
   const [activeTab, setActiveTab] = useState('portfolio');
   const [selectedStudentId, setSelectedStudentId] = useState('');
-
-  const [messageText, setMessageText] = useState('');
-  const [messageSent, setMessageSent] = useState(false);
+  const [selectedSemester, setSelectedSemester] = useState(1);
 
   useEffect(() => {
     if (isPreview && previewData) {
@@ -86,7 +90,7 @@ export default function ParentPortalPage({
 
     const activeUserId = embeddedSession?.auth_user_id || user?.id;
     const activeAccountId = embeddedSession?.id;
-    if (!embeddedSession && (authLoading || !user)) return;
+    if (!embeddedSession && !sharedStudentId && (authLoading || !user)) return;
 
     let mounted = true;
     const loadPortal = async () => {
@@ -145,6 +149,10 @@ export default function ParentPortalPage({
           .eq('project_id', projectData.id)
           .eq('parent_auth_user_id', activeUserId);
         linkedStudentIds = (links || []).map((l) => l.student_id);
+      }
+
+      if (linkedStudentIds.length === 0 && sharedStudentId) {
+        linkedStudentIds = [sharedStudentId];
       }
 
       let studentsData = [];
@@ -228,7 +236,7 @@ export default function ParentPortalPage({
     return () => {
       mounted = false;
     };
-  }, [slug, projectId, user, authLoading, embeddedProject, embeddedSession, isPreview, previewData]);
+  }, [slug, projectId, user, authLoading, embeddedProject, embeddedSession, sharedStudentId, isPreview, previewData]);
 
   const activeStudent = useMemo(
     () => students.find((s) => s.id === selectedStudentId) || students[0] || null,
@@ -237,32 +245,32 @@ export default function ParentPortalPage({
 
   const childObservations = useMemo(() => {
     if (!activeStudent) return [];
-    return observations.filter((o) => o.student_id === activeStudent.id);
-  }, [observations, activeStudent]);
+    return observations.filter(
+      (o) =>
+        o.student_id === activeStudent.id &&
+        resolveObservationSemesterNumber(o, curriculumMissions) ===
+          selectedSemester
+    );
+  }, [observations, activeStudent, curriculumMissions, selectedSemester]);
+
+  const semesterDailyRecords = useMemo(() => {
+    if (!activeStudent) return [];
+    return (dailyRecords ?? []).filter((r) => {
+      if (r?.student_id !== activeStudent.id) return false;
+      const d = String(r?.attendance_date || '').slice(0, 10);
+      return d ? getSemesterFromDateStr(d) === selectedSemester : false;
+    });
+  }, [dailyRecords, activeStudent, selectedSemester]);
 
   const latestObs = childObservations[0] || null;
   const completedMissions = latestObs
     ? parseMissionNumber(latestObs.mission_name)
     : 0;
+  const hasSemesterData =
+    childObservations.length > 0 || semesterDailyRecords.length > 0;
 
-  const attendanceCounts = useMemo(() => {
-    if (childObservations.length === 0) {
-      return { present: 0, excused: 0, sick: 0 };
-    }
-    let present = 0;
-    let excused = 0;
-    let sick = 0;
-    for (const o of childObservations) {
-      const st = normalizeAttendanceStatus(o?.attendance_status, '');
-      if (st === 'Hadir') present += 1;
-      else if (st === 'Izin') excused += 1;
-      else if (st === 'Sakit') sick += 1;
-    }
-    return { present, excused, sick };
-  }, [childObservations]);
-
-  // Wajib login: jika tidak ada embeddedSession maupun user, redirect ke /s/:slug
-  if (!embeddedSession && !authLoading && !user) {
+  // Wajib login jika bukan link rapor siswa (?student=...)
+  if (!embeddedSession && !sharedStudentId && !authLoading && !user) {
     if (slug) {
       return <Navigate to={`/s/${slug}`} replace />;
     }
@@ -281,14 +289,6 @@ export default function ParentPortalPage({
     } else {
       navigate('/login', { replace: true });
     }
-  };
-
-  const handleSendMessage = (e) => {
-    e.preventDefault();
-    if (!messageText.trim()) return;
-    setMessageSent(true);
-    setMessageText('');
-    setTimeout(() => setMessageSent(false), 3500);
   };
 
   if ((!embeddedSession && authLoading) || loading) {
@@ -562,6 +562,27 @@ export default function ParentPortalPage({
               </div>
 
               <div className="flex flex-wrap items-center gap-2.5 print:hidden">
+                {/* Segmented Control Semester 1 / Semester 2 di Header Parent Portal */}
+                <div className="inline-flex rounded-xl border border-slate-200 bg-slate-100 p-0.5">
+                  {[1, 2].map((sem) => {
+                    const activeSem = selectedSemester === sem;
+                    return (
+                      <button
+                        key={sem}
+                        type="button"
+                        onClick={() => setSelectedSemester(sem)}
+                        className={`btn-tactile rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                          activeSem
+                            ? 'bg-white text-slate-900 shadow-xs'
+                            : 'text-slate-500 hover:text-slate-800'
+                        }`}
+                      >
+                        {sem === 1 ? t('semester1') : t('semester2')}
+                      </button>
+                    );
+                  })}
+                </div>
+
                 <button
                   type="button"
                   onClick={() => window.print()}
@@ -583,7 +604,7 @@ export default function ParentPortalPage({
                   {childObservations.length}
                 </p>
                 <p className="mt-1 text-xs text-emerald-600 font-medium">
-                  Terverifikasi fasilitator
+                  {lang === 'EN' ? 'Verified by facilitator' : 'Terverifikasi fasilitator'}
                 </p>
               </div>
 
@@ -596,7 +617,7 @@ export default function ParentPortalPage({
                 </p>
                 <p className="mt-1 text-xs text-slate-500">
                   {latestObs?.mission_name
-                    ? `Progres: ${latestObs.mission_name}`
+                    ? `${lang === 'EN' ? 'Progress' : 'Progres'}: ${latestObs.mission_name}`
                     : lang === 'EN'
                       ? 'No missions recorded yet'
                       : 'Belum ada misi tercatat'}
@@ -612,7 +633,9 @@ export default function ParentPortalPage({
                   Hands-On STEM Lab
                 </p>
                 <p className="mt-1 text-xs text-slate-500">
-                  Kolaboratif &amp; Eksploratif
+                  {lang === 'EN'
+                    ? 'Collaborative & Explorative'
+                    : 'Kolaboratif & Eksploratif'}
                 </p>
               </div>
             </div>
@@ -626,8 +649,11 @@ export default function ParentPortalPage({
                   </h3>
                 </div>
                 <p className="text-sm text-slate-700 leading-relaxed">
-                  {latestObs?.observation_notes ||
-                    `${activeStudent.student_name} menunjukkan antusiasme yang baik dalam mengikuti sesi eksplorasi STEM bersama teman-teman di kelas ${activeStudent.class_name}.`}
+                  {latestObs?.observation_notes
+                    ? latestObs.observation_notes
+                    : childObservations.length === 0
+                      ? t('noSemesterDataBanner')
+                      : `${activeStudent.student_name} menunjukkan antusiasme yang baik dalam mengikuti sesi eksplorasi STEM bersama teman-teman di kelas ${activeStudent.class_name}.`}
                 </p>
                 <div className="rounded-xl bg-slate-50 border border-slate-100 p-4 text-xs text-slate-600 leading-relaxed">
                   Ananda aktif bertanya, mencoba merangkai purwarupa, serta berlatih menyampaikan ide secara percaya diri di depan kelompok.
@@ -642,97 +668,50 @@ export default function ParentPortalPage({
               </div>
             </div>
 
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-              <div className="rounded-2xl border border-slate-200 bg-white p-6 space-y-4">
-                <h3 className="text-sm font-bold text-slate-900 border-b border-slate-100 pb-3">
-                  {t('attendanceSummaryTitle')}
-                </h3>
-                <AttendanceDonutChart
-                  present={attendanceCounts.present}
-                  excused={attendanceCounts.excused}
-                  sick={attendanceCounts.sick}
-                  size={120}
-                  label="Sessions"
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+              {/* Satu blok Persentase Kehadiran (tanpa duplikasi Ringkasan Kehadiran Sesi) */}
+              <div className="lg:col-span-7 rounded-2xl border border-slate-200 bg-white p-6 shadow-xs">
+                <SemesterAttendanceDonut
+                  observations={childObservations}
+                  attendanceRecords={semesterDailyRecords}
+                  missions={curriculumMissions}
+                  studentId={activeStudent.id}
+                  semester={selectedSemester}
+                  showSwitcher={false}
+                  size={136}
                 />
               </div>
 
-              <div className="rounded-2xl border border-slate-200 bg-white p-6 space-y-4">
+              <div className="lg:col-span-5 rounded-2xl border border-slate-200 bg-white p-6 space-y-4">
                 <h3 className="text-sm font-bold text-slate-900 border-b border-slate-100 pb-3">
                   {t('skillLadderTitle')}
                 </h3>
-                <div className="space-y-3.5">
-                  {skillProgress.map((sk) => (
-                    <div key={sk.label}>
-                      <div className="flex items-center justify-between text-xs font-semibold text-slate-700 mb-1.5">
-                        <span>{sk.label}</span>
-                        <span>{sk.pct}%</span>
+                {!hasSemesterData ? (
+                  <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50/70 p-5 text-center text-xs text-slate-400 italic">
+                    {t('noSemesterDataBanner')}
+                  </div>
+                ) : (
+                  <div className="space-y-3.5">
+                    {skillProgress.map((sk) => (
+                      <div key={sk.label}>
+                        <div className="flex items-center justify-between text-xs font-semibold text-slate-700 mb-1.5">
+                          <span>{sk.label}</span>
+                          <span>{sk.pct}%</span>
+                        </div>
+                        <div className="h-2.5 w-full rounded-full bg-slate-100 overflow-hidden">
+                          <div
+                            className="progress-bar-smooth h-full rounded-full"
+                            style={{
+                              width: `${sk.pct}%`,
+                              backgroundColor: themeColor,
+                            }}
+                          />
+                        </div>
                       </div>
-                      <div className="h-2.5 w-full rounded-full bg-slate-100 overflow-hidden">
-                        <div
-                          className="progress-bar-smooth h-full rounded-full"
-                          style={{
-                            width: `${sk.pct}%`,
-                            backgroundColor: themeColor,
-                          }}
-                        />
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              <div className="rounded-2xl border border-amber-200/80 bg-amber-50/50 p-6 space-y-3">
-                <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-                  <Home className="w-4 h-4 text-amber-600" />
-                  {t('weekendExtTitle')}
-                </h3>
-                <p className="text-sm text-slate-700 leading-relaxed">
-                  Ajak ananda membuat jembatan mini dari stik es krim atau kardus bekas di rumah, lalu uji berapa banyak mainan kecil yang bisa ditahan oleh jembatan tersebut!
-                </p>
-              </div>
-
-              <div className="rounded-2xl border border-slate-200 bg-white p-6 space-y-3">
-                <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-                  <MessageSquare className="w-4 h-4 text-indigo-600" />
-                  {t('messageAdminTitle')}
-                </h3>
-                {messageSent && (
-                  <div className="rounded-xl bg-emerald-50 border border-emerald-200 px-3 py-2 text-xs font-medium text-emerald-800 flex items-center gap-2">
-                    <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                    Pesan Anda telah terkirim ke tim admin {project.school_name}.
+                    ))}
                   </div>
                 )}
-                <form onSubmit={handleSendMessage} className="space-y-2.5">
-                  <textarea
-                    rows={3}
-                    value={messageText}
-                    onChange={(e) => setMessageText(e.target.value)}
-                    placeholder="Tulis pertanyaan atau pesan untuk fasilitator / admin sekolah..."
-                    className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-sm focus:bg-white focus:outline-none"
-                  />
-                  <div className="flex justify-end">
-                    <button
-                      type="submit"
-                      className="inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold text-white shadow-xs hover:opacity-95"
-                      style={{ backgroundColor: themeColor }}
-                    >
-                      <Send className="w-3.5 h-3.5" />
-                      {t('sendMessageBtn')}
-                    </button>
-                  </div>
-                </form>
               </div>
-            </div>
-
-            {/* Diagram Lingkaran Persentase Kehadiran (Semester 1 & Semester 2 — Tampil 1 Kali) */}
-            <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs">
-              <SemesterAttendanceDonut
-                observations={childObservations}
-                attendanceRecords={dailyRecords}
-                missions={curriculumMissions}
-                studentId={activeStudent.id}
-                size={136}
-              />
             </div>
 
             {/* Rapor Resmi & Evaluasi Observasi (Terpadu dari Learning Journal, Mode View-Only) */}
@@ -747,6 +726,8 @@ export default function ParentPortalPage({
               attendanceRecords={dailyRecords}
               journals={journals}
               selectedStudentId={activeStudent.id}
+              selectedSemester={selectedSemester}
+              onSemesterChange={setSelectedSemester}
               hideStudentSelector
               hideHeaderActions
               hideAttendanceSection
@@ -759,13 +740,16 @@ export default function ParentPortalPage({
                   {t('highlightsTitle')}
                 </h3>
                 <span className="text-xs text-slate-400">
-                  {gdriveHighlights.length} tautan tersedia
+                  {gdriveHighlights.length}{' '}
+                  {lang === 'EN' ? 'links available' : 'tautan tersedia'}
                 </span>
               </div>
 
               {gdriveHighlights.length === 0 ? (
                 <p className="text-sm text-slate-500">
-                  Belum ada tautan dokumentasi Google Drive yang dipublikasikan untuk siswa ini.
+                  {lang === 'EN'
+                    ? 'No Google Drive documentation links published for this student yet.'
+                    : 'Belum ada tautan dokumentasi Google Drive yang dipublikasikan untuk siswa ini.'}
                 </p>
               ) : (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

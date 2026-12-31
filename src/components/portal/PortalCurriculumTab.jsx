@@ -156,6 +156,7 @@ export default function PortalCurriculumTab({
   accounts = [],
   missions = [],
   selectedClass = 'ALL',
+  activeSemester = 1,
   onSelectClass,
   canEditMissions = true,
   isAdmin = true,
@@ -166,9 +167,11 @@ export default function PortalCurriculumTab({
   onClassDeleted,
   onMissionAdded,
   onMissionUpdated,
+  onMissionDeleted,
   isPreview = false,
 }) {
-  const { t } = useLanguage();
+  const { lang, t } = useLanguage();
+  const isEn = lang === 'EN';
 
   // Deduplikasi daftar kelas di UI berdasarkan id & normalized_name
   const uniqueClasses = useMemo(() => {
@@ -186,7 +189,116 @@ export default function PortalCurriculumTab({
     return result;
   }, [classes]);
 
-  // Daftar akun guru / tutor / astor dari school_accounts
+  const [classSemVersion, setClassSemVersion] = useState(0);
+
+  const markClassInSemester = (clsId, semNum) => {
+    if (!clsId || !projectId || isPreview) return;
+    try {
+      const raw = localStorage.getItem(`class_sem_${projectId}`);
+      const map = raw ? JSON.parse(raw) : {};
+      const prev = Array.isArray(map[clsId])
+        ? map[clsId]
+        : map[clsId]
+          ? [Number(map[clsId])]
+          : [];
+      if (!prev.includes(semNum)) {
+        map[clsId] = [...prev, semNum];
+        localStorage.setItem(`class_sem_${projectId}`, JSON.stringify(map));
+        setClassSemVersion((v) => v + 1);
+      }
+    } catch {
+      // ignore
+    }
+  };
+
+  const getClassAssignmentForSemester = (cls, semNum) => {
+    if (!cls) {
+      return {
+        tutor_account_id: null,
+        assistant_tutor_account_id: null,
+        tutor_name: null,
+        assistant_tutor_name: null,
+        description: '',
+      };
+    }
+    if (projectId && !isPreview) {
+      try {
+        const raw = localStorage.getItem(`class_assign_sem_${projectId}`);
+        const map = raw ? JSON.parse(raw) : {};
+        const key = `${cls.id}:${semNum}`;
+        if (map[key]) return map[key];
+      } catch {
+        // ignore
+      }
+    }
+    if (semNum === 1) {
+      return {
+        tutor_account_id: cls.tutor_account_id || null,
+        assistant_tutor_account_id: cls.assistant_tutor_account_id || null,
+        tutor_name: cls.tutor_name || null,
+        assistant_tutor_name: cls.assistant_tutor_name || null,
+        description: cls.description || '',
+      };
+    }
+    return {
+      tutor_account_id: null,
+      assistant_tutor_account_id: null,
+      tutor_name: null,
+      assistant_tutor_name: null,
+      description: '',
+    };
+  };
+
+  const saveClassAssignmentForSemester = (cls, semNum, assignObj) => {
+    if (!cls?.id || !projectId || isPreview) return;
+    try {
+      const raw = localStorage.getItem(`class_assign_sem_${projectId}`);
+      const map = raw ? JSON.parse(raw) : {};
+      // Snapshot Semester 1 existing assignment before saving Semester 2 so Semester 1 is never overwritten
+      if (semNum !== 1 && !map[`${cls.id}:1`]) {
+        map[`${cls.id}:1`] = {
+          tutor_account_id: cls.tutor_account_id || null,
+          assistant_tutor_account_id: cls.assistant_tutor_account_id || null,
+          tutor_name: cls.tutor_name || null,
+          assistant_tutor_name: cls.assistant_tutor_name || null,
+          description: cls.description || '',
+        };
+      }
+      map[`${cls.id}:${semNum}`] = assignObj;
+      localStorage.setItem(`class_assign_sem_${projectId}`, JSON.stringify(map));
+      setClassSemVersion((v) => v + 1);
+    } catch {
+      // ignore
+    }
+  };
+
+  // Daftar kelas khusus untuk activeSemester (Semester 2 disembunyikan bila belum ada kelas/unit milik Semester 2)
+  const semesterClasses = useMemo(() => {
+    let classSemMap = {};
+    if (projectId && !isPreview) {
+      try {
+        const raw = localStorage.getItem(`class_sem_${projectId}`);
+        classSemMap = raw ? JSON.parse(raw) : {};
+      } catch {
+        classSemMap = {};
+      }
+    }
+    const targetLabel = activeSemester === 2 ? 'Semester 2' : 'Semester 1';
+    return uniqueClasses.filter((cls) => {
+      const hasSemMission = missions.some(
+        (m) =>
+          m.class_id === cls.id &&
+          normalizeSemesterLabel(m.semester) === targetLabel
+      );
+      if (hasSemMission) return true;
+      const tagged = classSemMap[cls.id];
+      if (Array.isArray(tagged)) return tagged.includes(activeSemester);
+      if (tagged) return Number(tagged) === activeSemester;
+      return activeSemester === 1;
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [uniqueClasses, missions, activeSemester, projectId, isPreview, classSemVersion]);
+  // Daftar akun guru / tutor / astor dari school_accounts (tetap tersedia di Semester 1 & 2)
   const tutorAccounts = useMemo(() => {
     return (accounts || []).filter((acc) => {
       const r = String(acc?.role || '').trim().toUpperCase();
@@ -242,20 +354,23 @@ export default function PortalCurriculumTab({
     setClassSuccess('');
     if (!cls) return;
     setClassName(cls.class_name || '');
+    const semAssign = getClassAssignmentForSemester(cls, activeSemester);
     const matchedTutor =
-      cls.tutor_account_id ||
-      tutorAccounts.find((a) => a.full_name === cls.tutor_name)?.id ||
+      semAssign.tutor_account_id ||
+      tutorAccounts.find((a) => a.full_name === semAssign.tutor_name)?.id ||
       '';
     const matchedAstor =
-      cls.assistant_tutor_account_id ||
-      tutorAccounts.find((a) => a.full_name === cls.assistant_tutor_name)?.id ||
+      semAssign.assistant_tutor_account_id ||
+      tutorAccounts.find((a) => a.full_name === semAssign.assistant_tutor_name)
+        ?.id ||
       '';
     setSelectedTutorId(matchedTutor);
     setSelectedAstorId(matchedAstor);
   };
 
-  // Curriculum Missions filter & add modal
-  const [termFilter, setTermFilter] = useState('ALL'); // 'ALL' | 'Semester 1' | 'Semester 2'
+  // Curriculum Missions filter & add modal (mengikuti activeSemester global)
+  const activeSemesterLabel =
+    activeSemester === 2 ? 'Semester 2' : 'Semester 1';
   const [searchQuery, setSearchQuery] = useState('');
 
   const [showAddModal, setShowAddModal] = useState(false);
@@ -267,6 +382,7 @@ export default function PortalCurriculumTab({
   const [newCanvaUrl, setNewCanvaUrl] = useState('');
   const [newDriveVideoUrl, setNewDriveVideoUrl] = useState('');
   const [addingMission, setAddingMission] = useState(false);
+  const [copyingMissions, setCopyingMissions] = useState(false);
   const [addMissionError, setAddMissionError] = useState('');
 
   // Mission Detail Pop-Up & Edit state
@@ -281,6 +397,9 @@ export default function PortalCurriculumTab({
   const [editDriveVideoUrl, setEditDriveVideoUrl] = useState('');
   const [savingEdit, setSavingEdit] = useState(false);
   const [editError, setEditError] = useState('');
+  const [missionToDelete, setMissionToDelete] = useState(null);
+  const [deletingMission, setDeletingMission] = useState(false);
+  const [deleteMissionError, setDeleteMissionError] = useState('');
 
   const classById = useMemo(() => {
     const map = {};
@@ -334,8 +453,7 @@ export default function PortalCurriculumTab({
         selectedClass === 'ALL' ||
         (activeClassObj && m.class_id === activeClassObj.id);
       const matchTerm =
-        termFilter === 'ALL' ||
-        normalizeSemesterLabel(m.semester) === termFilter;
+        normalizeSemesterLabel(m.semester) === activeSemesterLabel;
       const matchSearch =
         (m.title || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
         (m.mission_number || '')
@@ -343,13 +461,62 @@ export default function PortalCurriculumTab({
           .includes(searchQuery.toLowerCase());
       return matchClass && matchTerm && matchSearch;
     });
-  }, [missions, selectedClass, activeClassObj, termFilter, searchQuery]);
+  }, [missions, selectedClass, activeClassObj, activeSemesterLabel, searchQuery]);
+
+  const otherSemesterLabel =
+    activeSemester === 2 ? 'Semester 1' : 'Semester 2';
+
+  const otherSemesterMissions = useMemo(() => {
+    return missions.filter((m) => {
+      const matchClass =
+        selectedClass === 'ALL' ||
+        (activeClassObj && m.class_id === activeClassObj.id);
+      const matchTerm =
+        normalizeSemesterLabel(m.semester) === otherSemesterLabel;
+      return matchClass && matchTerm;
+    });
+  }, [missions, selectedClass, activeClassObj, otherSemesterLabel]);
+
+  const handleCopyMissionsFromOtherSemester = async () => {
+    if (copyingMissions || otherSemesterMissions.length === 0) return;
+    setCopyingMissions(true);
+    try {
+      const targetDbSem = semesterToDbValue(activeSemesterLabel);
+      const payloads = otherSemesterMissions.map((m) => ({
+        project_id: projectId,
+        class_id: m.class_id || null,
+        mission_number: m.mission_number,
+        semester: targetDbSem,
+        title: m.title,
+        description: m.description || '',
+        canva_url: m.canva_url || '',
+        drive_video_url: m.drive_video_url || '',
+      }));
+
+      if (isPreview) {
+        payloads.forEach((p, idx) =>
+          onMissionAdded?.({ ...p, id: `local-copy-${Date.now()}-${idx}` })
+        );
+        return;
+      }
+
+      const { data, error } = await supabase
+        .from('curriculum_missions')
+        .insert(payloads)
+        .select();
+      if (!error && Array.isArray(data)) {
+        data.forEach((item) => onMissionAdded?.(item));
+      }
+    } finally {
+      setCopyingMissions(false);
+    }
+  };
 
   const openAddMissionModal = () => {
     setAddMissionError('');
     setNewClassId(activeClassObj?.id || classes[0]?.id || '');
     setNewMissionName('');
-    setNewSemester('Semester 1');
+    setNewSemester(activeSemesterLabel);
     setNewTitle('');
     setNewSummary('');
     setNewCanvaUrl('');
@@ -427,19 +594,51 @@ export default function PortalCurriculumTab({
       }
 
       if (existingMatch && !String(existingMatch.id).startsWith('local-')) {
-        const { data, error } = await supabase
-          .from('classes')
-          .update(payload)
-          .eq('id', existingMatch.id)
-          .select()
-          .single();
+        const assignData = {
+          tutor_account_id: payload.tutor_account_id,
+          assistant_tutor_account_id: payload.assistant_tutor_account_id,
+          tutor_name: payload.tutor_name,
+          assistant_tutor_name: payload.assistant_tutor_name,
+          description: payload.description,
+        };
+        if (activeSemester !== 1) {
+          // Isolasi Semester 2: simpan assignment per semester tanpa menimpa record Tutor/Astor Semester 1 di public.classes
+          saveClassAssignmentForSemester(existingMatch, activeSemester, assignData);
+          markClassInSemester(existingMatch.id, activeSemester);
+          setClassSuccess(
+            `Kelas "${formattedClassName}" (${activeSemesterLabel}) berhasil diperbarui.`
+          );
+        } else {
+          const { data, error } = await supabase
+            .from('classes')
+            .update({ ...payload, semester: activeSemesterLabel })
+            .eq('id', existingMatch.id)
+            .select()
+            .single();
 
-        if (error) {
-          setClassError(error.message || 'Gagal memperbarui kelas.');
-          return;
+          let finalRow = data;
+          if (error && (error.code === '42703' || error.code === 'PGRST204')) {
+            const retry = await supabase
+              .from('classes')
+              .update(payload)
+              .eq('id', existingMatch.id)
+              .select()
+              .single();
+            if (retry.error) {
+              setClassError(retry.error.message || 'Gagal memperbarui kelas.');
+              return;
+            }
+            finalRow = retry.data;
+          } else if (error) {
+            setClassError(error.message || 'Gagal memperbarui kelas.');
+            return;
+          }
+          const savedRow = finalRow || { ...existingMatch, ...payload };
+          saveClassAssignmentForSemester(savedRow, activeSemester, assignData);
+          markClassInSemester(savedRow?.id, activeSemester);
+          onClassUpdated?.(savedRow);
+          setClassSuccess(`Kelas "${formattedClassName}" berhasil diperbarui.`);
         }
-        onClassUpdated?.(data || { ...existingMatch, ...payload });
-        setClassSuccess(`Kelas "${formattedClassName}" berhasil diperbarui.`);
       } else {
         const { data, error } = await supabase
           .from('classes')
@@ -457,6 +656,28 @@ export default function PortalCurriculumTab({
               .limit(1);
             const targetRow = existingDb?.[0];
             if (targetRow?.id) {
+              const assignData = {
+                tutor_account_id: payload.tutor_account_id,
+                assistant_tutor_account_id: payload.assistant_tutor_account_id,
+                tutor_name: payload.tutor_name,
+                assistant_tutor_name: payload.assistant_tutor_name,
+                description: payload.description,
+              };
+              if (activeSemester !== 1) {
+                saveClassAssignmentForSemester(
+                  targetRow,
+                  activeSemester,
+                  assignData
+                );
+                markClassInSemester(targetRow.id, activeSemester);
+                setClassSuccess(
+                  `Kelas "${formattedClassName}" (${activeSemesterLabel}) berhasil diperbarui.`
+                );
+                setClassName('');
+                setSelectedTutorId('');
+                setSelectedAstorId('');
+                return;
+              }
               const { data: updatedRow, error: updErr } = await supabase
                 .from('classes')
                 .update(payload)
@@ -464,6 +685,12 @@ export default function PortalCurriculumTab({
                 .select()
                 .single();
               if (!updErr && updatedRow) {
+                saveClassAssignmentForSemester(
+                  updatedRow,
+                  activeSemester,
+                  assignData
+                );
+                markClassInSemester(updatedRow.id, activeSemester);
                 onClassUpdated?.(updatedRow);
                 setClassSuccess(
                   `Kelas "${formattedClassName}" berhasil diperbarui.`
@@ -481,6 +708,14 @@ export default function PortalCurriculumTab({
           return;
         }
         if (data) {
+          saveClassAssignmentForSemester(data, activeSemester, {
+            tutor_account_id: payload.tutor_account_id,
+            assistant_tutor_account_id: payload.assistant_tutor_account_id,
+            tutor_name: payload.tutor_name,
+            assistant_tutor_name: payload.assistant_tutor_name,
+            description: payload.description,
+          });
+          markClassInSemester(data.id, activeSemester);
           onClassAdded?.(data);
         }
         setClassSuccess(`Kelas "${formattedClassName}" berhasil ditambahkan.`);
@@ -498,6 +733,57 @@ export default function PortalCurriculumTab({
 
   const handleDeleteClass = async (e, cls) => {
     e.stopPropagation();
+    const otherSem = activeSemester === 1 ? 2 : 1;
+    const otherLabel = otherSem === 2 ? 'Semester 2' : 'Semester 1';
+    let usedInOtherSem = missions.some(
+      (m) =>
+        m.class_id === cls.id &&
+        normalizeSemesterLabel(m.semester) === otherLabel
+    );
+    if (!usedInOtherSem && projectId && !isPreview) {
+      try {
+        const raw = localStorage.getItem(`class_sem_${projectId}`);
+        const map = raw ? JSON.parse(raw) : {};
+        const tagged = map[cls.id];
+        if (Array.isArray(tagged) && tagged.includes(otherSem)) {
+          usedInOtherSem = true;
+        } else if (!tagged && otherSem === 1) {
+          usedInOtherSem = true;
+        }
+      } catch {
+        // ignore
+      }
+    }
+
+    if (usedInOtherSem && projectId && !isPreview) {
+      try {
+        const raw = localStorage.getItem(`class_sem_${projectId}`);
+        const map = raw ? JSON.parse(raw) : {};
+        const prev = Array.isArray(map[cls.id])
+          ? map[cls.id]
+          : [otherSem];
+        map[cls.id] = prev.filter((s) => s !== activeSemester);
+        localStorage.setItem(`class_sem_${projectId}`, JSON.stringify(map));
+
+        const rawAssign = localStorage.getItem(`class_assign_sem_${projectId}`);
+        if (rawAssign) {
+          const assignMap = JSON.parse(rawAssign);
+          delete assignMap[`${cls.id}:${activeSemester}`];
+          localStorage.setItem(
+            `class_assign_sem_${projectId}`,
+            JSON.stringify(assignMap)
+          );
+        }
+        setClassSemVersion((v) => v + 1);
+      } catch {
+        // ignore
+      }
+      if (selectedClass === cls.class_name) {
+        onSelectClass?.('ALL');
+      }
+      return;
+    }
+
     if (!isPreview && !String(cls.id).startsWith('local-')) {
       await supabase.from('classes').delete().eq('id', cls.id);
     }
@@ -604,6 +890,61 @@ export default function PortalCurriculumTab({
     setEditDriveVideoUrl(selectedMission.drive_video_url || '');
     setEditError('');
     setIsEditingMission(true);
+  };
+
+  const openEditMissionFromCard = (e, mission) => {
+    e.stopPropagation();
+    if (!mission) return;
+    setSelectedMission(mission);
+    setEditClassId(mission.class_id || '');
+    setEditMissionName(mission.mission_number || '');
+    setEditTitle(mission.title || '');
+    setEditSemester(normalizeSemesterLabel(mission.semester));
+    setEditDesc(mission.description || '');
+    setEditCanvaUrl(mission.canva_url || '');
+    setEditDriveVideoUrl(mission.drive_video_url || '');
+    setEditError('');
+    setIsEditingMission(true);
+  };
+
+  const openDeleteMissionConfirm = (e, mission) => {
+    e.stopPropagation();
+    if (!mission) return;
+    setDeleteMissionError('');
+    setMissionToDelete(mission);
+  };
+
+  const handleConfirmDeleteMission = async () => {
+    if (!missionToDelete || deletingMission) return;
+    setDeleteMissionError('');
+    setDeletingMission(true);
+    try {
+      if (!isPreview && !String(missionToDelete.id).startsWith('local-')) {
+        const { error } = await supabase
+          .from('curriculum_missions')
+          .delete()
+          .eq('id', missionToDelete.id);
+        if (error) {
+          setDeleteMissionError(
+            error.message ||
+              'Gagal menghapus unit kurikulum. Pastikan tidak ada relasi yang mengunci data ini.'
+          );
+          return;
+        }
+      }
+      if (selectedMission?.id === missionToDelete.id) {
+        setSelectedMission(null);
+        setIsEditingMission(false);
+      }
+      onMissionDeleted?.(missionToDelete.id);
+      setMissionToDelete(null);
+    } catch (err) {
+      setDeleteMissionError(
+        err?.message || 'Terjadi kesalahan saat menghapus unit kurikulum.'
+      );
+    } finally {
+      setDeletingMission(false);
+    }
   };
 
   const handleSaveMissionEdit = async (e) => {
@@ -800,62 +1141,100 @@ export default function PortalCurriculumTab({
           </form>
         )}
 
-        {/* Daftar Kelas Aktif (Klik Kartu untuk Filter Kurikulum & Sinkron ke Header) */}
+        {/* Daftar Kelas Aktif (Terfilter per semester; disembunyikan di Semester 2 jika belum ada kelas/unit) */}
         <div
           className={`${
             isAdmin ? 'lg:col-span-7' : 'lg:col-span-12'
           } rounded-2xl border border-slate-200 bg-white p-5 space-y-4 shadow-xs`}
         >
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
-            <div>
-              <h3 className="text-sm font-bold text-slate-900">
-                {t('activeClasses')} ({uniqueClasses.length})
-              </h3>
-              <p className="text-[11px] text-slate-400">
-                Klik kartu kelas untuk menyaring kurikulum khusus kelas tersebut
-              </p>
+          {semesterClasses.length === 0 ? (
+            <div className="py-8 text-center space-y-3">
+              <GraduationCap className="w-8 h-8 text-slate-300 mx-auto" />
+              <div className="space-y-1">
+                <p className="text-sm font-semibold text-slate-700">
+                  {activeSemester === 2
+                    ? isEn
+                      ? 'No classes or curriculum units in Semester 2 yet.'
+                      : 'Belum ada kelas atau unit kurikulum di Semester 2.'
+                    : t('noClasses')}
+                </p>
+                <p className="text-xs text-slate-400">
+                  {activeSemester === 2
+                    ? isEn
+                      ? 'Add a curriculum unit or new class to start managing Semester 2.'
+                      : 'Tambahkan unit kurikulum atau kelas baru untuk mulai mengelola Semester 2.'
+                    : isEn
+                      ? 'Add a new class to start building the curriculum.'
+                      : 'Tambahkan kelas baru untuk mulai menyusun kurikulum.'}
+                </p>
+              </div>
+              {canEditMissions && (
+                <button
+                  type="button"
+                  onClick={openAddMissionModal}
+                  className="inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold text-white"
+                  style={{ backgroundColor: themeColor }}
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  {t('addCurriculumUnit')}
+                </button>
+              )}
             </div>
-
-            <button
-              type="button"
-              onClick={() => onSelectClass?.('ALL')}
-              className={`rounded-full px-3 py-1 text-xs font-semibold border transition ${
-                selectedClass === 'ALL'
-                  ? 'text-white border-transparent shadow-xs'
-                  : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
-              }`}
-              style={
-                selectedClass === 'ALL'
-                  ? { backgroundColor: themeColor }
-                  : undefined
-              }
-            >
-              Semua Kelas
-            </button>
-          </div>
-
-          {uniqueClasses.length === 0 ? (
-            <p className="text-xs text-slate-500 py-6 text-center">
-              {t('noClasses')}
-            </p>
           ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 max-h-64 overflow-y-auto pr-1">
-              {uniqueClasses.map((cls) => {
-                const isSelected = selectedClass === cls.class_name;
-                const missionCount = missions.filter(
-                  (m) => m.class_id === cls.id
-                ).length;
+            <>
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900">
+                    {t('activeClasses')} ({semesterClasses.length})
+                  </h3>
+                  <p className="text-[11px] text-slate-400">
+                    {isEn
+                      ? 'Click a class card to filter curriculum for that class'
+                      : 'Klik kartu kelas untuk menyaring kurikulum khusus kelas tersebut'}
+                  </p>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => onSelectClass?.('ALL')}
+                  className={`rounded-full px-3 py-1 text-xs font-semibold border transition ${
+                    selectedClass === 'ALL'
+                      ? 'text-white border-transparent shadow-xs'
+                      : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                  }`}
+                  style={
+                    selectedClass === 'ALL'
+                      ? { backgroundColor: themeColor }
+                      : undefined
+                  }
+                >
+                  {t('allClasses')}
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 max-h-64 overflow-y-auto pr-1">
+                {semesterClasses.map((cls) => {
+                  const isSelected = selectedClass === cls.class_name;
+                  const semAssign = getClassAssignmentForSemester(
+                    cls,
+                    activeSemester
+                  );
+                  const missionCount = missions.filter(
+                    (m) =>
+                      m.class_id === cls.id &&
+                      normalizeSemesterLabel(m.semester) === activeSemesterLabel
+                  ).length;
                 const classAccent = getClassAccent(cls.class_name);
                 const isMyTutor =
                   !isAdmin &&
                   currentAccount &&
-                  (cls.tutor_account_id === currentAccount.id ||
-                    cls.tutor_name === currentAccount.full_name);
+                  (semAssign.tutor_account_id === currentAccount.id ||
+                    semAssign.tutor_name === currentAccount.full_name);
                 const isMyAstor =
                   !isAdmin &&
                   currentAccount &&
-                  (cls.assistant_tutor_account_id === currentAccount.id ||
-                    cls.assistant_tutor_name === currentAccount.full_name);
+                  (semAssign.assistant_tutor_account_id === currentAccount.id ||
+                    semAssign.assistant_tutor_name === currentAccount.full_name);
 
                 return (
                   <div
@@ -900,26 +1279,26 @@ export default function PortalCurriculumTab({
                         )}
                       </div>
                       <div className="mt-1 text-xs text-slate-500 space-y-0.5">
-                        {cls.tutor_name || cls.assistant_tutor_name ? (
+                        {semAssign.tutor_name || semAssign.assistant_tutor_name ? (
                           <>
                             <p className="truncate">
                               <span className="font-medium text-slate-600">
                                 {t('tutorLabel')}:
                               </span>{' '}
-                              {cls.tutor_name || t('notAssignedYet')}
+                              {semAssign.tutor_name || t('notAssignedYet')}
                             </p>
-                            {cls.assistant_tutor_name && (
+                            {semAssign.assistant_tutor_name && (
                               <p className="truncate">
                                 <span className="font-medium text-slate-600">
                                   {t('assistantTutorLabel')}:
                                 </span>{' '}
-                                {cls.assistant_tutor_name}
+                                {semAssign.assistant_tutor_name}
                               </p>
                             )}
                           </>
                         ) : (
                           <p className="line-clamp-2">
-                            {cls.description || t('notAssignedYet')}
+                            {semAssign.description || t('notAssignedYet')}
                           </p>
                         )}
                       </div>
@@ -937,7 +1316,8 @@ export default function PortalCurriculumTab({
                   </div>
                 );
               })}
-            </div>
+              </div>
+            </>
           )}
         </div>
       </div>
@@ -947,14 +1327,18 @@ export default function PortalCurriculumTab({
         <div className="flex items-center gap-2.5">
           <h3 className="text-base font-bold text-slate-900">
             {selectedClass === 'ALL'
-              ? 'Semua Kurikulum Kelas'
-              : `Kurikulum Khusus: ${selectedClass}`}
+              ? isEn
+                ? 'All Class Curricula'
+                : 'Semua Kurikulum Kelas'
+              : isEn
+                ? `Class Curriculum: ${selectedClass}`
+                : `Kurikulum Khusus: ${selectedClass}`}
           </h3>
           <span
             className="rounded-full px-2.5 py-0.5 text-[11px] font-bold text-white"
             style={{ backgroundColor: themeColor }}
           >
-            {filteredMissions.length} unit
+            {filteredMissions.length} {isEn ? 'units' : 'unit'}
           </span>
         </div>
 
@@ -964,14 +1348,14 @@ export default function PortalCurriculumTab({
             onClick={() => onSelectClass?.('ALL')}
             className="text-xs font-semibold text-slate-500 hover:text-slate-900 underline self-start sm:self-auto"
           >
-            Tampilkan Semua Kelas
+            {isEn ? 'Show All Classes' : 'Tampilkan Semua Kelas'}
           </button>
         )}
       </div>
 
-      {/* Search & Filter Semester (Semua / Semester 1 / Semester 2) */}
-      <div className="rounded-2xl border border-slate-200 bg-white p-4 flex flex-col sm:flex-row gap-3 items-stretch sm:items-center justify-between">
-        <div className="relative flex-1">
+      {/* Search Input (konteks semester mengikuti selector global di header) */}
+      <div className="rounded-2xl border border-slate-200 bg-white p-4">
+        <div className="relative">
           <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
           <input
             type="text"
@@ -981,27 +1365,6 @@ export default function PortalCurriculumTab({
             className="w-full rounded-xl border border-slate-200 bg-slate-50 pl-10 pr-3.5 py-2 text-sm focus:bg-white focus:border-indigo-500 focus:outline-none"
           />
         </div>
-
-        <div className="inline-flex rounded-xl bg-slate-100 p-1 shrink-0 gap-1">
-          {[
-            { key: 'ALL', label: t('allTerms'), activeCls: 'bg-white text-slate-900 shadow-xs' },
-            { key: 'Semester 1', label: 'Semester 1', activeCls: 'bg-sky-600 text-white shadow-xs' },
-            { key: 'Semester 2', label: 'Semester 2', activeCls: 'bg-emerald-600 text-white shadow-xs' },
-          ].map((item) => (
-            <button
-              key={item.key}
-              type="button"
-              onClick={() => setTermFilter(item.key)}
-              className={`btn-tactile px-3.5 py-1.5 rounded-lg text-xs font-semibold ${
-                termFilter === item.key
-                  ? item.activeCls
-                  : 'text-slate-500 hover:text-slate-800'
-              }`}
-            >
-              {item.label}
-            </button>
-          ))}
-        </div>
       </div>
 
       {/* Grid Kartu Misi */}
@@ -1010,19 +1373,38 @@ export default function PortalCurriculumTab({
           <BookOpen className="w-8 h-8 text-slate-300 mx-auto" />
           <p className="text-sm font-semibold text-slate-700">
             {selectedClass === 'ALL'
-              ? 'Belum ada unit kurikulum yang tersedia.'
-              : `Belum ada unit kurikulum khusus untuk kelas "${selectedClass}".`}
+              ? isEn
+                ? `No curriculum units available in ${activeSemesterLabel}.`
+                : `Belum ada unit kurikulum pada ${activeSemesterLabel}.`
+              : isEn
+                ? `No curriculum units for "${selectedClass}" in ${activeSemesterLabel}.`
+                : `Belum ada unit kurikulum khusus untuk kelas "${selectedClass}" pada ${activeSemesterLabel}.`}
           </p>
           {canEditMissions && (
-            <button
-              type="button"
-              onClick={openAddMissionModal}
-              className="inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold text-white"
-              style={{ backgroundColor: themeColor }}
-            >
-              <Plus className="w-3.5 h-3.5" />
-              Tambah Unit untuk {selectedClass === 'ALL' ? 'Kelas' : selectedClass}
-            </button>
+            <div className="flex flex-wrap items-center justify-center gap-2.5">
+              <button
+                type="button"
+                onClick={openAddMissionModal}
+                className="inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold text-white"
+                style={{ backgroundColor: themeColor }}
+              >
+                <Plus className="w-3.5 h-3.5" />
+                {isEn
+                  ? `Add Unit for ${selectedClass === 'ALL' ? 'Class' : selectedClass}`
+                  : `Tambah Unit untuk ${selectedClass === 'ALL' ? 'Kelas' : selectedClass}`}
+              </button>
+              {otherSemesterMissions.length > 0 && (
+                <button
+                  type="button"
+                  disabled={copyingMissions}
+                  onClick={handleCopyMissionsFromOtherSemester}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-4 py-2 text-xs font-semibold text-indigo-700 hover:bg-indigo-100 disabled:opacity-60"
+                >
+                  {copyingMissions && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                  {t('copyMissionsBtn')} {otherSemesterLabel} ({otherSemesterMissions.length})
+                </button>
+              )}
+            </div>
           )}
         </div>
       ) : (
@@ -1033,11 +1415,18 @@ export default function PortalCurriculumTab({
             const classAccent = getClassAccent(classLabel);
             const semStyle = getSemesterStyle(unit.semester);
             return (
-              <button
+              <div
                 key={unit.id}
-                type="button"
+                role="button"
+                tabIndex={0}
                 onClick={() => openMissionDetail(unit)}
-                className={`card-lift text-left rounded-2xl border border-slate-200 bg-white p-5 shadow-xs hover:border-indigo-300 flex flex-col justify-between space-y-4 ${semStyle.borderTopClass}`}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    openMissionDetail(unit);
+                  }
+                }}
+                className={`card-lift text-left rounded-2xl border border-slate-200 bg-white p-5 shadow-xs hover:border-indigo-300 flex flex-col justify-between space-y-4 cursor-pointer ${semStyle.borderTopClass}`}
               >
                 <div>
                   <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
@@ -1096,11 +1485,33 @@ export default function PortalCurriculumTab({
                       </span>
                     )}
                   </div>
-                  <span className="font-semibold" style={{ color: themeColor }}>
-                    Buka Misi →
-                  </span>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {canEditMissions && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={(e) => openEditMissionFromCard(e, unit)}
+                          title="Edit Unit"
+                          className="p-1.5 rounded-lg border border-slate-200 bg-white text-indigo-600 hover:bg-indigo-50 transition"
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={(e) => openDeleteMissionConfirm(e, unit)}
+                          title="Hapus Unit"
+                          className="p-1.5 rounded-lg border border-slate-200 bg-white text-rose-600 hover:bg-rose-50 transition"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </>
+                    )}
+                    <span className="font-semibold ml-1" style={{ color: themeColor }}>
+                      Buka Misi →
+                    </span>
+                  </div>
                 </div>
-              </button>
+              </div>
             );
           })}
         </div>
@@ -1156,14 +1567,26 @@ export default function PortalCurriculumTab({
 
               <div className="flex items-center gap-2 shrink-0">
                 {canEditMissions && !isEditingMission && (
-                  <button
-                    type="button"
-                    onClick={startEditMission}
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-                  >
-                    <Pencil className="w-3.5 h-3.5 text-indigo-600" />
-                    Edit Misi
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      onClick={startEditMission}
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                    >
+                      <Pencil className="w-3.5 h-3.5 text-indigo-600" />
+                      {isEn ? 'Edit Mission' : 'Edit Misi'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={(e) =>
+                        openDeleteMissionConfirm(e, selectedMission)
+                      }
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-100"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      {t('delete')}
+                    </button>
+                  </>
                 )}
                 <button
                   type="button"
@@ -1430,7 +1853,8 @@ export default function PortalCurriculumTab({
             {/* Dropdown Wajib Pilih Kelas / Program */}
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Kelas / Program <span className="text-rose-500">*</span>
+                {isEn ? 'Class / Program' : 'Kelas / Program'}{' '}
+                <span className="text-rose-500">*</span>
               </label>
               <select
                 required={classes.length > 0}
@@ -1439,10 +1863,18 @@ export default function PortalCurriculumTab({
                 className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm"
               >
                 {classes.length === 0 ? (
-                  <option value="">Belum ada kelas aktif — buat kelas dulu</option>
+                  <option value="">
+                    {isEn
+                      ? 'No active classes yet — create a class first'
+                      : 'Belum ada kelas aktif — buat kelas dulu'}
+                  </option>
                 ) : (
                   <>
-                    <option value="">— Pilih Kelas / Program —</option>
+                    <option value="">
+                      {isEn
+                        ? '— Select Class / Program —'
+                        : '— Pilih Kelas / Program —'}
+                    </option>
                     {classes.map((cls) => (
                       <option key={cls.id} value={cls.id}>
                         {cls.class_name}
@@ -1456,14 +1888,15 @@ export default function PortalCurriculumTab({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Nama Misi <span className="text-rose-500">*</span>
+                  {t('missionNameLabel')}{' '}
+                  <span className="text-rose-500">*</span>
                 </label>
                 <MissionNameCombobox
                   value={newMissionName}
                   onChange={setNewMissionName}
                   existingMissions={existingMissionsInNewClass}
                   isDuplicate={isNewMissionDuplicate}
-                  placeholder="Contoh: Misi 4"
+                  placeholder={isEn ? 'Example: Mission 4' : 'Contoh: Misi 4'}
                 />
               </div>
               <div>
@@ -1483,27 +1916,37 @@ export default function PortalCurriculumTab({
 
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Judul Unit Kurikulum
+                {isEn ? 'Curriculum Unit Title' : 'Judul Unit Kurikulum'}
               </label>
               <input
                 type="text"
                 required
                 value={newTitle}
                 onChange={(e) => setNewTitle(e.target.value)}
-                placeholder="Contoh: Robotic Arm Mechanics"
+                placeholder={
+                  isEn
+                    ? 'Example: Robotic Arm Mechanics'
+                    : 'Contoh: Robotic Arm Mechanics'
+                }
                 className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
               />
             </div>
 
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Deskripsi / Tujuan Pembelajaran
+                {isEn
+                  ? 'Description / Learning Objectives'
+                  : 'Deskripsi / Tujuan Pembelajaran'}
               </label>
               <textarea
                 rows={3}
                 value={newSummary}
                 onChange={(e) => setNewSummary(e.target.value)}
-                placeholder="Ringkasan aktivitas eksplorasi..."
+                placeholder={
+                  isEn
+                    ? 'Summary of exploration activities...'
+                    : 'Ringkasan aktivitas eksplorasi...'
+                }
                 className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
               />
             </div>
@@ -1556,6 +1999,83 @@ export default function PortalCurriculumTab({
               </button>
             </div>
           </form>
+        </div>
+      )}
+
+      {/* MODAL KONFIRMASI HAPUS UNIT KURIKULUM */}
+      {missionToDelete && (
+        <div
+          onClick={() => !deletingMission && setMissionToDelete(null)}
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/50 p-4 overflow-y-auto"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl space-y-4"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-rose-50 border border-rose-200 flex items-center justify-center text-rose-600 shrink-0">
+                  <Trash2 className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="text-base font-bold text-slate-900">
+                    {isEn ? 'Delete Curriculum Unit?' : 'Hapus Unit Kurikulum?'}
+                  </h3>
+                  <p className="text-xs text-slate-500">
+                    {normalizeSemesterLabel(missionToDelete.semester)}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={deletingMission}
+                onClick={() => setMissionToDelete(null)}
+                className="p-1 rounded-lg text-slate-400 hover:bg-slate-100"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {deleteMissionError && (
+              <div className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-700 flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 shrink-0" />
+                <span>{deleteMissionError}</span>
+              </div>
+            )}
+
+            <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 text-xs text-slate-700 space-y-1">
+              <p className="font-bold text-slate-900">
+                {missionToDelete.mission_number}: {missionToDelete.title}
+              </p>
+              <p className="text-slate-500">
+                {isEn
+                  ? 'Deleted curriculum units cannot be restored. Previously recorded attendance & observation data remains safe.'
+                  : 'Unit kurikulum yang dihapus tidak dapat dikembalikan. Data absensi & observasi yang sudah tercatat sebelumnya tetap aman.'}
+              </p>
+            </div>
+
+            <div className="flex justify-end gap-2 pt-1">
+              <button
+                type="button"
+                disabled={deletingMission}
+                onClick={() => setMissionToDelete(null)}
+                className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+              >
+                {t('cancel')}
+              </button>
+              <button
+                type="button"
+                disabled={deletingMission}
+                onClick={handleConfirmDeleteMission}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 px-4 py-2 text-xs font-semibold text-white hover:bg-rose-700 disabled:opacity-60"
+              >
+                {deletingMission && (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                )}
+                {isEn ? 'Delete Unit' : 'Hapus Unit'}
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>

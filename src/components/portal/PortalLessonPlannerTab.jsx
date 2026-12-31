@@ -17,6 +17,10 @@ import {
 import { supabase } from '../../lib/supabase';
 import { useLanguage } from '../../context/LanguageContext';
 import { getLocalDateString } from '../../utils/date';
+import {
+  getSemesterFromDateStr,
+  normalizeSemesterLabel,
+} from '../../utils/missions';
 
 const DAYS_OF_WEEK_ID = ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'];
 const DAYS_OF_WEEK_EN = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -51,6 +55,7 @@ export default function PortalLessonPlannerTab({
   missions = [],
   lessonPlans = [],
   selectedClass = 'ALL',
+  activeSemester = 1,
   authorId,
   authorName,
   onPlanAdded,
@@ -116,20 +121,27 @@ export default function PortalLessonPlannerTab({
   const [batchSaving, setBatchSaving] = useState(false);
   const [batchError, setBatchError] = useState('');
 
-  // Helper filter misi strictly berdasarkan class_id baris itu sendiri
+  // Helper filter misi strictly berdasarkan class_id & activeSemester
   const getMissionsForClass = (clsId, clsName) => {
+    const targetSemLabel =
+      activeSemester === 2 ? 'Semester 2' : 'Semester 1';
+    let classScoped = missions;
     if (clsId && !String(clsId).startsWith('local-')) {
-      return missions.filter((m) => String(m.class_id || '') === String(clsId));
-    }
-    if (clsName && clsName !== 'All Classes') {
+      classScoped = missions.filter(
+        (m) => String(m.class_id || '') === String(clsId)
+      );
+    } else if (clsName && clsName !== 'All Classes') {
       const found = classes.find((c) => c.class_name === clsName);
       if (found) {
-        return missions.filter(
+        classScoped = missions.filter(
           (m) => String(m.class_id || '') === String(found.id)
         );
       }
     }
-    return missions;
+    const semScoped = classScoped.filter(
+      (m) => normalizeSemesterLabel(m.semester) === targetSemLabel
+    );
+    return semScoped.length > 0 ? semScoped : classScoped;
   };
 
   // Hitung daftar tanggal hari kerja (Senin - Jumat) pada minggu yang dipilih di modal Batch
@@ -329,6 +341,19 @@ export default function PortalLessonPlannerTab({
       return;
     }
 
+    if (projectId && !isPreview && Array.isArray(data) && data.length > 0) {
+      try {
+        const raw = localStorage.getItem(`plan_sem_${projectId}`);
+        const map = raw ? JSON.parse(raw) : {};
+        for (const item of data) {
+          if (item?.id) map[item.id] = activeSemester;
+        }
+        localStorage.setItem(`plan_sem_${projectId}`, JSON.stringify(map));
+      } catch {
+        // ignore
+      }
+    }
+
     if (onPlansAdded) {
       onPlansAdded(data || []);
     } else if (onPlanAdded) {
@@ -337,20 +362,52 @@ export default function PortalLessonPlannerTab({
     setShowBatchModal(false);
   };
 
-  // Normalisasi seluruh jadwal dari Supabase
+  // Normalisasi seluruh jadwal dari Supabase (terfilter sesuai activeSemester)
   const normalizedEvents = useMemo(() => {
-    return (lessonPlans || []).map((p) => ({
-      id: p.id,
-      dateKey: String(p.plan_date || '').slice(0, 10),
-      time: p.plan_time || '09:00',
-      title: p.title || '',
-      notes: p.notes || '',
-      classId: p.class_id ? String(p.class_id) : '',
-      className: p.class_name || 'All Classes',
-      createdById: p.created_by_id,
-      createdByName: p.created_by_name || '',
-    }));
-  }, [lessonPlans]);
+    let planSemMap = {};
+    if (projectId && !isPreview) {
+      try {
+        const raw = localStorage.getItem(`plan_sem_${projectId}`);
+        planSemMap = raw ? JSON.parse(raw) : {};
+      } catch {
+        planSemMap = {};
+      }
+    }
+
+    const getPlanSemester = (p) => {
+      if (p?.id && planSemMap[p.id]) {
+        return Number(planSemMap[p.id]) === 2 ? 2 : 1;
+      }
+      const titleLower = String(p?.title || '').trim().toLowerCase();
+      if (titleLower && missions.length > 0) {
+        const matched = missions.find((m) => {
+          const full = formatMissionLabel(m).toLowerCase();
+          const tTitle = String(m.title || '').trim().toLowerCase();
+          return titleLower === full || (tTitle && titleLower.includes(tTitle));
+        });
+        if (matched?.semester) {
+          return normalizeSemesterLabel(matched.semester) === 'Semester 2'
+            ? 2
+            : 1;
+        }
+      }
+      return getSemesterFromDateStr(String(p?.plan_date || '').slice(0, 10));
+    };
+
+    return (lessonPlans || [])
+      .filter((p) => getPlanSemester(p) === activeSemester)
+      .map((p) => ({
+        id: p.id,
+        dateKey: String(p.plan_date || '').slice(0, 10),
+        time: p.plan_time || '09:00',
+        title: p.title || '',
+        notes: p.notes || '',
+        classId: p.class_id ? String(p.class_id) : '',
+        className: p.class_name || 'All Classes',
+        createdById: p.created_by_id,
+        createdByName: p.created_by_name || '',
+      }));
+  }, [lessonPlans, activeSemester, projectId, isPreview, missions]);
 
   const visibleEvents = useMemo(() => {
     const scoped =
@@ -589,6 +646,16 @@ export default function PortalLessonPlannerTab({
       if (error) {
         setFormError(`Gagal menyimpan ke Supabase: ${error.message}`);
         return;
+      }
+      if (data?.id && projectId && !isPreview) {
+        try {
+          const raw = localStorage.getItem(`plan_sem_${projectId}`);
+          const map = raw ? JSON.parse(raw) : {};
+          map[data.id] = activeSemester;
+          localStorage.setItem(`plan_sem_${projectId}`, JSON.stringify(map));
+        } catch {
+          // ignore
+        }
       }
       onPlanAdded?.(data);
     }
@@ -1774,7 +1841,9 @@ export default function PortalLessonPlannerTab({
                   {batchSaving && (
                     <Loader2 className="w-3.5 h-3.5 animate-spin" />
                   )}
-                  Simpan Semua Jadwal Minggu Ini
+                  {isEn
+                    ? 'Save All Weekly Schedules'
+                    : 'Simpan Semua Jadwal Minggu Ini'}
                 </button>
               </div>
             </div>
